@@ -5,5 +5,9 @@
   "testPaths": ["(^|/)tests/", "\\.test\\.[a-z]+$"],
   "testNamePatterns": ["\\bfn {name}\\s*\\(", "\\btest\\(\\s*[\"'`]{name}[\"'`]"],
   "ignore": ["node_modules", "target", "dist", ".git", ".toolchain"],
-  "verify": ["npm run --silent test:workflow"]
+  "verify": [
+    "npm run --silent test:workflow",
+    "bash -c 'source scripts/env.sh && cargo fmt --check && cargo clippy -q --workspace --all-targets -- -D warnings && cargo test -q --workspace'",
+    "./scripts/test-windows.sh"
+  ]
 }

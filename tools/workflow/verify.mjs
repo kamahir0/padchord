@@ -15,5 +15,6 @@ for (const command of commands) {
     process.exit(1);
   }
   console.log(`✓ ${command}`);
-  for (const line of stdout.split("\n")) if (line.startsWith("… 残り")) console.log(`  ${line}`);
+  const pending = stdout.split("\n").filter((line) => line.startsWith("… 残り")).length;
+  if (pending > 0) console.log(`  … 作業中の残り ${pending} 件（npm run check で一覧）`);
 }

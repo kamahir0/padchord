@@ -1,0 +1,13 @@
+[package]
+name = "padbar-core"
+description = "設定・同時押しの判定・送るキーの組み立て。OS に依存しない"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true
