@@ -73,6 +73,11 @@ header {
   border-color: var(--accent);
 }
 
+[data-state="waiting"] .headline::before,
+[data-state="paused"] .headline::before {
+  border-style: dashed;
+}
+
 [data-state="stopped"] .headline::before {
   border-color: var(--warn);
   border-radius: 0;
@@ -137,7 +142,7 @@ main {
 
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 220px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 250px);
   align-items: center;
   gap: 2px 16px;
   padding: 10px 12px;
@@ -163,6 +168,10 @@ main {
 #actions .row.matched {
   background: var(--accent-soft);
   box-shadow: inset 4px 0 var(--accent);
+}
+
+#actions .row.matched select {
+  border-color: var(--text);
 }
 
 .problem {
@@ -222,11 +231,12 @@ button {
   cursor: pointer;
 }
 
-button:hover:not(:disabled) {
+button:hover:not(:disabled, [aria-disabled="true"]) {
   border-color: var(--text);
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   color: var(--muted);
   cursor: default;
 }

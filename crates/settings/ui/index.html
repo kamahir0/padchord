@@ -20,23 +20,24 @@
     </header>
 
     <div id="stopped" class="notice" hidden>
-      <p id="stopped-text">常駐が止まっているので、パッドを操作しても反応しません。</p>
+      <p id="stopped-text">PadBar が止まっているので、パッドを操作しても反応しません。</p>
       <button type="button" id="start">起動する</button>
     </div>
     <p id="broken" class="notice" hidden>
-      設定ファイルを読めなかったので、初期設定を表示しています。どれかを変えると、新しい設定で上書きします。
+      設定ファイルを読めなかったので、初期設定を表示しています。このままでよければ、下の「初期設定に戻す」を押してください。
     </p>
 
     <main>
       <div class="row hold">
-        <label for="hold">押しながら</label>
+        <label for="hold">押したままにするボタン</label>
         <select id="hold">
           <option value="back">−（BACK）</option>
           <option value="guide">HOME</option>
         </select>
         <p id="guide-note" class="note" hidden>
-          HOME を押したときに Game Bar が開く場合は、Windows の設定の「ゲーム」→「Game Bar」でオフにしてください。
+          HOME で Game Bar まで開いてしまうときは、Windows の設定の「ゲーム」→「Game Bar」で「コントローラーが Game Bar を開くことを許可する」をオフにしてください。
         </p>
+        <p class="note" id="how"></p>
       </div>
 
       <ul id="actions">
@@ -55,7 +56,7 @@
           <select id="replay-button"></select>
           <p class="problem" id="replay-problem" hidden></p>
           <p class="note" id="replay-note">
-            Windows の「バックグラウンド録画」がオンのときだけ保存されます。
+            Windows のバックグラウンド録画（ゲーム中の映像を常に録っておく設定）がオンのときだけ保存されます。
             <button type="button" class="link" id="open-capture-settings">Windows の設定を開く</button>
           </p>
         </li>
@@ -63,7 +64,8 @@
 
       <section class="tryout" aria-labelledby="tryout-title">
         <h2 id="tryout-title">押してみる</h2>
-        <p id="pressed">パッドのボタンを押すと、ここに出ます。</p>
+        <p id="pressed"></p>
+        <p class="note">撮ったものは、ふつうは「ビデオ」→「キャプチャ」に入ります。</p>
       </section>
 
       <details>

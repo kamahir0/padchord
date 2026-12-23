@@ -18,8 +18,17 @@ const DEFAULTS = {
 };
 const POLL_MS = 50;
 const START_TIMEOUT_MS = 6000;
-const STOPPED_TEXT = "常駐が止まっているので、パッドを操作しても反応しません。";
+const STOPPED_TEXT = "PadBar が止まっているので、パッドを操作しても反応しません。";
 
+/** 今の様子ごとの見出しと、押しても動かないときの理由。 */
+const STATES = {
+  running: { headline: "動いています" },
+  waiting: { headline: "パッドを待っています" },
+  paused: { headline: "一時停止中", reason: "一時停止中なので動きません" },
+  stopped: { headline: "止まっています", reason: "PadBar が止まっているので動きません" },
+};
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const shortcutLabel = (value) => value.replace("ctrl+shift+f", "Ctrl + Shift + F");
 
 /** 画面を動かす。`invoke` は Rust 側のコマンドを呼ぶ関数で、テストでは差し替える。 */
@@ -30,8 +39,16 @@ export async function start(document, invoke) {
   let draft = structuredClone(DEFAULTS);
   /** 保存済みで、常駐が従っている内容。 */
   let applied = draft;
+  /** 「初期設定に戻す」を取り消したときに戻る内容。 */
+  let undo = null;
   let startRequestedAt = null;
   let saving = Promise.resolve();
+
+  // 同じ文字を書き直すと、読み上げソフトがそのたびに読み直す。
+  const say = (id, text) => {
+    if ($(id).textContent !== text) $(id).textContent = text;
+  };
+  const defaults = () => ({ ...structuredClone(DEFAULTS), enabled: draft.enabled });
 
   const option = (value, label) => {
     const element = document.createElement("option");
@@ -56,10 +73,13 @@ export async function start(document, invoke) {
     $("enabled").checked = draft.enabled;
     $("hold").value = draft.hold;
     $("guide-note").hidden = draft.hold !== "guide";
+    say("how", `${BUTTON_LABELS[draft.hold]} を押したまま、次のボタンを押すと動きます。`);
     for (const action of ACTIONS) {
       $(`${action}-button`).value = draft[action].button ?? "";
       $(`${action}-shortcut`).value = draft[action].shortcut;
     }
+    $("reset").textContent = undo ? "取り消す" : "初期設定に戻す";
+    $("reset").disabled = !undo && $("broken").hidden && same(draft, defaults());
   }
 
   function showProblem(error) {
@@ -82,34 +102,43 @@ export async function start(document, invoke) {
   }
 
   // 続けて変えても順番どおりに書く。最後に選んだものが必ず残る。
-  function save() {
-    const config = structuredClone(draft);
+  function save(choose = () => draft) {
     saving = saving.then(async () => {
+      const config = structuredClone(choose());
       try {
         await invoke("save", { config });
         applied = config;
         $("broken").hidden = true;
+        // 重なりが残っている間は、オン/オフだけを保存しても案内を消さない。
+        if (!same(applied, draft)) return;
         showProblem(null);
         $("saved").textContent = "保存しました";
         $("saved").classList.remove("failed");
       } catch (error) {
         showProblem(error);
         $("saved").textContent = error?.actions
-          ? "まだ保存していません"
+          ? "重なりを直すと保存されます"
           : "保存できませんでした。もう一度変えてみてください。";
         $("saved").classList.add("failed");
       }
+      showDraft();
     });
     return saving;
   }
 
   function change(update) {
+    undo = null;
     update();
     showDraft();
     return save();
   }
 
-  $("enabled").addEventListener("change", (event) => change(() => (draft.enabled = event.target.checked)));
+  // ボタンの重なりを直している途中でも、止める操作は必ず効かせる。
+  // 経緯: add-pad-capture / テスト: pausing_works_even_while_buttons_conflict
+  $("enabled").addEventListener("change", (event) => {
+    draft.enabled = event.target.checked;
+    save(() => ({ ...applied, enabled: draft.enabled }));
+  });
   $("hold").addEventListener("change", (event) => change(() => (draft.hold = event.target.value)));
   for (const action of ACTIONS) {
     $(`${action}-button`).addEventListener("change", (event) =>
@@ -119,42 +148,60 @@ export async function start(document, invoke) {
       change(() => (draft[action].shortcut = event.target.value)),
     );
   }
-  $("reset").addEventListener("click", () => change(() => (draft = structuredClone(DEFAULTS))));
+  $("reset").addEventListener("click", () => {
+    const next = undo ? { ...undo, enabled: draft.enabled } : defaults();
+    undo = undo || same(next, draft) ? null : draft;
+    draft = next;
+    showDraft();
+    save();
+  });
   $("open-capture-settings").addEventListener("click", () => invoke("open_capture_settings"));
+  // disabled にするとフォーカスが外れ、キーボードではやり直しにくくなる。
   $("start").addEventListener("click", () => {
+    if (startRequestedAt !== null) return;
     startRequestedAt = Date.now();
-    $("start").disabled = true;
+    $("start").setAttribute("aria-disabled", "true");
     $("stopped-text").textContent = "起動しています…";
     invoke("start_daemon");
   });
 
   function showSnapshot({ daemon_running: running, pad_connected: connected, buttons }) {
-    $("daemon-status").textContent = !running ? "止まっています" : applied.enabled ? "動いています" : "一時停止中";
-    document.body.dataset.state = !running ? "stopped" : applied.enabled ? "running" : "paused";
-    $("pad-status").textContent = connected ? "パッド: つながっています" : "パッド: つながっていません";
-
-    $("stopped").hidden = running;
-    if (running) {
-      startRequestedAt = null;
-      $("stopped-text").textContent = STOPPED_TEXT;
-    } else if (startRequestedAt !== null && Date.now() - startRequestedAt > START_TIMEOUT_MS) {
-      startRequestedAt = null;
-      $("stopped-text").textContent =
-        "起動できませんでした。PC を再起動しても直らなければ、PadBar を入れ直してください。";
-    }
-    if (startRequestedAt === null) $("start").disabled = false;
+    const state = !running ? "stopped" : !applied.enabled ? "paused" : !connected ? "waiting" : "running";
+    document.body.dataset.state = state;
+    say("daemon-status", STATES[state].headline);
+    say("pad-status", connected ? "パッド: つながっています" : "パッド: つながっていません");
+    showStopped(running);
 
     const held = buttons.includes(applied.hold);
+    const pressed = ACTIONS.filter((action) => buttons.includes(applied[action].button));
+    const works = state === "running";
     for (const action of ACTIONS) {
-      row(action).classList.toggle("matched", held && buttons.includes(applied[action].button));
+      row(action).classList.toggle("matched", works && held && pressed.includes(action));
     }
-    const matched = ACTIONS.find((action) => row(action).classList.contains("matched"));
+
     const names = buttons.map((button) => BUTTON_LABELS[button]).join(" ＋ ");
-    $("pressed").textContent = !names
-      ? "パッドのボタンを押すと、ここに出ます。"
-      : matched
-        ? `${names} → ${ACTION_LABELS[matched]}`
-        : names;
+    const labels = pressed.map((action) => ACTION_LABELS[action]).join("・");
+    let text = names;
+    if (!connected) text = "パッドをつなぐと、ここで試せます。";
+    else if (!names) text = "パッドのボタンを押すと、ここに出ます。";
+    else if (labels && !held) text = `${names} だけでは動きません。${BUTTON_LABELS[applied.hold]} を押したまま押してください。`;
+    else if (labels) text = `${names} → ${labels}${works ? "" : `（${STATES[state].reason}）`}`;
+    say("pressed", text);
+  }
+
+  function showStopped(running) {
+    const waiting = startRequestedAt !== null;
+    if (running) {
+      if (document.activeElement === $("start")) $("enabled").focus();
+      say("stopped-text", STOPPED_TEXT);
+    } else if (waiting && Date.now() - startRequestedAt > START_TIMEOUT_MS) {
+      say("stopped-text", "起動できませんでした。PC を再起動しても直らなければ、PadBar を入れ直してください。");
+    } else if (waiting) {
+      return;
+    }
+    startRequestedAt = null;
+    $("start").removeAttribute("aria-disabled");
+    $("stopped").hidden = running;
   }
 
   const loaded = await invoke("load");
