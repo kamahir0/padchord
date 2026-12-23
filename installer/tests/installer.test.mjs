@@ -93,6 +93,13 @@ test("task_never_stops_by_itself", () => {
   assert.deepEqual(element("Priority"), ["5"]);
 });
 
+test("installer_includes_license_notices", () => {
+  const notices = readFileSync(join(app, "THIRD-PARTY-LICENSES.txt"), "utf8");
+  for (const name of ["Microsoft Edge WebView2 Loader", "Rust standard library", "MinGW-w64 runtime", "tauri ", "windows-sys "]) {
+    assert.ok(notices.includes(`\n${name}`), name);
+  }
+});
+
 test("installer_updates_while_running", async () => {
   writeFileSync(config, 'hold = "guide"\n');
   // 設定画面は Wine では動かないので、開いたままの別のプログラムで代える。

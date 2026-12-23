@@ -98,6 +98,7 @@ Section
   File "${BIN}\padbar-daemon.exe"
   File "${BIN}\PadBar.exe"
   File "${BIN}\WebView2Loader.dll"
+  File "${BIN}\THIRD-PARTY-LICENSES.txt"
 
   Call RegisterTask
   nsExec::Exec '"${SYSTEM}\schtasks.exe" /Run /TN PadBar'
@@ -241,6 +242,7 @@ Section Uninstall
   nsExec::Exec '"${SYSTEM}\schtasks.exe" /Delete /TN PadBar /F'
   Pop $0
   !insertmacro StopAndRemoveFiles
+  Delete "$INSTDIR\THIRD-PARTY-LICENSES.txt"
   Delete "$INSTDIR\padbar.log"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

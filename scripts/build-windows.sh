@@ -7,6 +7,7 @@ source scripts/env.sh
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 target=x86_64-pc-windows-gnullvm
 cargo build --quiet --release --target "$target" -p padbar-daemon -p padbar-settings
+node scripts/licenses.mjs "target/$target/release/THIRD-PARTY-LICENSES.txt"
 
 mkdir -p dist
 out="${1:-$PWD/dist/PadBar-Setup-$version.exe}"

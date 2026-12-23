@@ -15,11 +15,17 @@ Steam は要らない。管理者権限で動くゲームの上でも効く。
 
 ## 入れ方
 
-1. ふだんゲームをするアカウント（管理者）で `PadBar-Setup-<版>.exe` を実行し、許可ダイアログで「はい」を押す
-2. 終わり。以後は PC を起動するだけで使える
+1. [Releases](https://github.com/kamahir0/padbar/releases/latest) から `PadBar-Setup-<版>.exe` をダウンロードする
+2. ふだんゲームをするアカウント（管理者）で実行し、許可ダイアログで「はい」を押す
+3. 終わり。以後は PC を起動するだけで使える
 
 署名のない exe なので、初回に「Windows によって PC が保護されました」と出ることがある。
-自分でビルドしたものだと分かっていれば、「詳細情報」→「実行」で進む。
+上の Releases から入手したものだと分かっていれば、「詳細情報」→「実行」で進む。
+公開しているインストーラーは、このリポジトリのソースから GitHub Actions が作っている。次のコマンドで確かめられる。
+
+```bash
+gh attestation verify PadBar-Setup-<版>.exe --repo kamahir0/padbar
+```
 
 次の PC では使えない。
 
@@ -41,10 +47,22 @@ Game Bar 側でショートカットを変えているなら、同じキーを�
 - 守るべきこと: [CORE.md](CORE.md)
 - 進め方: [docs/workflow.md](docs/workflow.md)
 - 人間が実物で確かめる項目: [docs/manual-check.md](docs/manual-check.md)
+- 変更履歴: [CHANGELOG.md](CHANGELOG.md)
+
+ビルドには Apple シリコンの Mac（macOS 26 以降）と Node.js 22.20 以降を使う。
 
 ```bash
 npm install
 ./scripts/setup-toolchain.sh   # Windows 向けの道具を .toolchain/ に入れる。Mac 本体は変えない
 npm run verify                 # 経緯・仕様・テストの検査と自動テスト
 ./scripts/build-windows.sh     # dist/ にインストーラーを作る
+```
+
+### 公開する
+
+1. `Cargo.toml` の `version` を上げ、`CHANGELOG.md` に `## <版>` の節を足してコミットする
+2. `v<版>` のタグを付けて送る。CI が検査し、本物の Windows で導入と削除を確かめてから、Releases に載せる
+
+```bash
+git tag v<版> && git push origin main v<版>
 ```
