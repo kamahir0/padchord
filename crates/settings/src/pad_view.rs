@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use padbar_core::{Button, Config, PadSet, RawPad};
+use padchord_core::{Button, Config, PadSet, RawPad};
 
 /// 「押してみる」のために、パッドの様子を見る。
 ///

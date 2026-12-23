@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::thread::{sleep, spawn};
 use std::time::{Duration, Instant};
 
-use padbar_core::{Binding, Button, Chord, Config, Hold};
+use padchord_core::{Binding, Button, Chord, Config, Hold};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey,
 };
@@ -45,10 +45,10 @@ struct Desk {
 impl Desk {
     fn new(name: &str) -> Self {
         let turn = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let folder = std::env::temp_dir().join(format!("padbar-{name}"));
+        let folder = std::env::temp_dir().join(format!("padchord-{name}"));
         let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(folder.join("PadBar")).unwrap();
-        std::fs::copy(env!("CARGO_BIN_EXE_padbar-daemon"), folder.join("padbar-daemon.exe")).unwrap();
+        std::fs::create_dir_all(folder.join("PadChord")).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_padchord-daemon"), folder.join("padchord-daemon.exe")).unwrap();
         for (id, modifiers, key) in HOTKEYS {
             assert_ne!(unsafe { RegisterHotKey(std::ptr::null_mut(), id as i32, modifiers, key) }, 0);
         }
@@ -56,9 +56,9 @@ impl Desk {
     }
 
     fn spawn(&self) -> Child {
-        Command::new(self.folder.join("padbar-daemon.exe"))
+        Command::new(self.folder.join("padchord-daemon.exe"))
             .env("APPDATA", &self.folder)
-            .env("PADBAR_FAKE_PAD", self.folder.join("pad.txt"))
+            .env("PADCHORD_FAKE_PAD", self.folder.join("pad.txt"))
             .spawn()
             .unwrap()
     }
@@ -81,11 +81,11 @@ impl Desk {
     }
 
     fn save(&self, text: &str) {
-        std::fs::write(self.folder.join("PadBar/config.toml"), text).unwrap();
+        std::fs::write(self.folder.join("PadChord/config.toml"), text).unwrap();
     }
 
     fn log(&self) -> String {
-        std::fs::read_to_string(self.folder.join("padbar.log")).unwrap_or_default()
+        std::fs::read_to_string(self.folder.join("padchord.log")).unwrap_or_default()
     }
 
     fn wait_for_log(&self, text: &str) {
@@ -183,7 +183,7 @@ fn pad_input_is_not_registered_while_capturing() {
     static CANCELLED: AtomicBool = AtomicBool::new(false);
     let mut desk = Desk::new("capturing");
     desk.start();
-    let capture = spawn(|| padbar_win::capture_keys(|| CANCELLED.load(Ordering::Relaxed), || ()));
+    let capture = spawn(|| padchord_win::capture_keys(|| CANCELLED.load(Ordering::Relaxed), || ()));
     sleep(Duration::from_millis(300));
     desk.pad(BACK, 0);
     desk.pad(BACK | LB, 0);
@@ -207,14 +207,14 @@ fn second_daemon_exits() {
     let mut desk = Desk::new("second");
     desk.start();
     assert!(wait_for_exit(desk.spawn()).success());
-    assert!(padbar_win::daemon_is_running());
+    assert!(padchord_win::daemon_is_running());
     assert_eq!(desk.log().matches("起動").count(), 1);
 }
 
 #[test]
 fn unelevated_daemon_exits() {
     let desk = Desk::new("unelevated");
-    assert!(!padbar_win::is_elevated(), "通常権限で動かすこと");
+    assert!(!padchord_win::is_elevated(), "通常権限で動かすこと");
     assert!(wait_for_exit(desk.spawn()).success());
     assert_eq!(desk.log(), "");
 }
@@ -234,6 +234,6 @@ fn log_is_written_beside_the_daemon() {
     let mut desk = Desk::new("beside");
     desk.start();
     assert!(desk.log().contains("起動"));
-    let written: Vec<_> = std::fs::read_dir(desk.folder.join("PadBar")).unwrap().collect();
+    let written: Vec<_> = std::fs::read_dir(desk.folder.join("PadChord")).unwrap().collect();
     assert!(written.is_empty(), "設定のフォルダに書いている: {written:?}");
 }

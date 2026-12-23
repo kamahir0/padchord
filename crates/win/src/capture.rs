@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-use padbar_core::{Chord, ChordRecorder, Key, Recorded};
+use padchord_core::{Chord, ChordRecorder, Key, Recorded};
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
@@ -21,7 +21,7 @@ thread_local! {
 
 /// 常駐が送ったキーに付ける印。登録中にパッドを操作しても、そのキーを登録しないために見分ける。
 // 経緯: bind-any-key / テスト: pad_input_is_not_registered_while_capturing
-pub const SENT_BY_DAEMON: usize = 0x5061_6442;
+pub const SENT_BY_DAEMON: usize = 0x5061_6443;
 
 /// 次に押されるキーの組み合わせを1つ受け取る。`cancelled` が true を返したらやめる。
 /// 送れないキーが押されたら `unsupported` を呼び、続けて待つ。

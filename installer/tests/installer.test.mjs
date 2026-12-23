@@ -7,15 +7,15 @@ import { basename, join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const { WINE, WINEPREFIX, PADBAR_SETUP, PADBAR_OTHER_ACCOUNT_SETUP, PADBAR_FAKE_SCHTASKS } = process.env;
+const { WINE, WINEPREFIX, PADCHORD_SETUP, PADCHORD_OTHER_ACCOUNT_SETUP, PADCHORD_FAKE_SCHTASKS } = process.env;
 const drive = join(WINEPREFIX, "drive_c");
-const app = join(drive, "Program Files/PadBar");
-const record = join(drive, "padbar-test");
-const shortcut = join(drive, "ProgramData/Microsoft/Windows/Start Menu/Programs/PadBar.lnk");
-const config = join(record, "PadBar/config.toml");
-const UNINSTALL_KEY = "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PadBar";
+const app = join(drive, "Program Files/PadChord");
+const record = join(drive, "padchord-test");
+const shortcut = join(drive, "ProgramData/Microsoft/Windows/Start Menu/Programs/PadChord.lnk");
+const config = join(record, "PadChord/config.toml");
+const UNINSTALL_KEY = "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PadChord";
 
-const env = { ...process.env, APPDATA: "C:\\padbar-test", WINEDLLOVERRIDES: "schtasks.exe=n" };
+const env = { ...process.env, APPDATA: "C:\\padchord-test", WINEDLLOVERRIDES: "schtasks.exe=n" };
 
 const wine = (...args) => wineWith({}, ...args);
 
@@ -33,7 +33,7 @@ async function until(what, condition) {
   assert.fail(`${what} にならない`);
 }
 
-const log = () => (existsSync(join(app, "padbar.log")) ? readFileSync(join(app, "padbar.log"), "utf8") : "");
+const log = () => (existsSync(join(app, "padchord.log")) ? readFileSync(join(app, "padchord.log"), "utf8") : "");
 const starts = () => log().split("起動").length - 1;
 const running = (name) => wine("tasklist.exe").stdout.includes(name);
 const task = () => readFileSync(join(record, "task.xml"), "utf16le");
@@ -43,25 +43,25 @@ const element = (name) => [...task().matchAll(new RegExp(`<${name}>(.*?)</${name
 let stoppedForOtherAccount;
 
 function stopEverything() {
-  for (const name of ["padbar-daemon.exe", "PadBar.exe"]) wine("taskkill.exe", "/F", "/IM", name);
+  for (const name of ["padchord-daemon.exe", "PadChord.exe"]) wine("taskkill.exe", "/F", "/IM", name);
 }
 
 before(async () => {
-  copyFileSync(PADBAR_FAKE_SCHTASKS, join(drive, "windows/system32/schtasks.exe"));
+  copyFileSync(PADCHORD_FAKE_SCHTASKS, join(drive, "windows/system32/schtasks.exe"));
   stopEverything();
   rmSync(record, { recursive: true, force: true });
   rmSync(app, { recursive: true, force: true });
-  mkdirSync(join(record, "PadBar"), { recursive: true });
+  mkdirSync(join(record, "PadChord"), { recursive: true });
 
-  assert.equal(wine(PADBAR_OTHER_ACCOUNT_SETUP, "/S").status, 1);
+  assert.equal(wine(PADCHORD_OTHER_ACCOUNT_SETUP, "/S").status, 1);
   stoppedForOtherAccount = !existsSync(app) && !existsSync(join(record, "schtasks.log"));
 
   // 利用者と同じく画面ありで入れる。画面なし（/S）とは別のスレッドで動くので、更新のテストだけでは足りない。
   // 別の場所を指定されても、決めた場所に入れなければならない。
-  spawn(WINE, [PADBAR_SETUP, "/D=C:\\padbar-test\\elsewhere"], { env, stdio: "ignore" });
+  spawn(WINE, [PADCHORD_SETUP, "/D=C:\\padchord-test\\elsewhere"], { env, stdio: "ignore" });
   await until("常駐が動いている状態", () => starts() === 1);
   await until("導入が終わった状態", () => wine("reg.exe", "query", UNINSTALL_KEY, "/v", "NoRepair").status === 0);
-  wine("taskkill.exe", "/F", "/IM", basename(PADBAR_SETUP));
+  wine("taskkill.exe", "/F", "/IM", basename(PADCHORD_SETUP));
 });
 
 after(stopEverything);
@@ -71,7 +71,7 @@ test("installer_stops_for_a_different_account", () => {
 });
 
 test("task_runs_fixed_path_with_highest_privilege", () => {
-  assert.deepEqual(element("Command"), ['"C:\\Program Files\\PadBar\\padbar-daemon.exe"']);
+  assert.deepEqual(element("Command"), ['"C:\\Program Files\\PadChord\\padchord-daemon.exe"']);
   assert.deepEqual(element("RunLevel"), ["HighestAvailable"]);
   assert.deepEqual(element("LogonType"), ["InteractiveToken"]);
   assert.ok(!existsSync(join(record, "elsewhere")));
@@ -103,21 +103,21 @@ test("installer_includes_license_notices", () => {
 test("installer_updates_while_running", async () => {
   writeFileSync(config, 'hold = "guide"\n');
   // 設定画面は Wine では動かないので、開いたままの別のプログラムで代える。
-  const screen = join(app, "PadBar.exe");
+  const screen = join(app, "PadChord.exe");
   const size = statSync(screen).size;
-  copyFileSync(PADBAR_FAKE_SCHTASKS, screen);
+  copyFileSync(PADCHORD_FAKE_SCHTASKS, screen);
   spawn(WINE, [screen], { env, stdio: "ignore" });
-  await until("設定画面が開いている状態", () => running("PadBar.exe"));
+  await until("設定画面が開いている状態", () => running("PadChord.exe"));
 
-  assert.equal(wine(PADBAR_SETUP, "/S").status, 0);
+  assert.equal(wine(PADCHORD_SETUP, "/S").status, 0);
   await until("常駐が動き直した状態", () => starts() === 2);
   assert.equal(statSync(screen).size, size);
-  assert.ok(!running("PadBar.exe"));
+  assert.ok(!running("PadChord.exe"));
   assert.equal(readFileSync(config, "utf8"), 'hold = "guide"\n');
 });
 
 test("installer_reports_when_the_daemon_does_not_start", () => {
-  assert.equal(wineWith({ PADBAR_FAKE_RUN_FAILS: "1" }, PADBAR_SETUP, "/S").status, 1);
+  assert.equal(wineWith({ PADCHORD_FAKE_RUN_FAILS: "1" }, PADCHORD_SETUP, "/S").status, 1);
 });
 
 test("installer_registers_and_removes_everything", async () => {
@@ -129,7 +129,7 @@ test("installer_registers_and_removes_everything", async () => {
   await until("登録が消えた状態", () => wine("reg.exe", "query", UNINSTALL_KEY).status !== 0);
   assert.ok(!existsSync(shortcut));
   assert.ok(!existsSync(join(record, "task.xml")));
-  assert.ok(!running("padbar-daemon.exe"));
+  assert.ok(!running("padchord-daemon.exe"));
   assert.equal(schtasks().findIndex((line) => line.startsWith("/Delete")), schtasks().length - 2, "止める前に登録を消す");
   assert.ok(existsSync(config), "ボタンの設定は残す");
 });

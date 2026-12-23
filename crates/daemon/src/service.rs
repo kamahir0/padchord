@@ -1,9 +1,9 @@
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use padbar_core::{PadSet, key_steps};
-use padbar_daemon::{Log, Reload, Settings};
-use padbar_win::{DaemonLock, XInput, config_path, is_elevated};
+use padchord_core::{PadSet, key_steps};
+use padchord_daemon::{Log, Reload, Settings};
+use padchord_win::{DaemonLock, XInput, config_path, is_elevated};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
 use crate::keyboard;
@@ -22,7 +22,7 @@ pub fn run() {
     }
     let Some(_lock) = DaemonLock::acquire() else { return };
     let Ok(exe) = std::env::current_exe() else { return };
-    let log = Log::new(exe.with_file_name("padbar.log"), local_time);
+    let log = Log::new(exe.with_file_name("padchord.log"), local_time);
     log.write(&format!("起動 {}", env!("CARGO_PKG_VERSION")));
 
     let (Some(xinput), Some(path)) = (XInput::load(), config_path()) else {

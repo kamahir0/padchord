@@ -1,4 +1,4 @@
-; PadBar のインストーラー。scripts/build-windows.sh から、VERSION・BIN・OUT を渡して作る。
+; PadChord のインストーラー。scripts/build-windows.sh から、VERSION・BIN・OUT を渡して作る。
 Unicode true
 ManifestDPIAware true
 SetCompressor /SOLID lzma
@@ -8,7 +8,7 @@ RequestExecutionLevel admin
 !include MUI2.nsh
 !include x64.nsh
 
-!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PadBar"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PadChord"
 !define WEBVIEW_KEY "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
 ; 32 ビットのインストーラーから本物の System32 を指す名前。$SYSDIR だと別のフォルダにすり替わる。
@@ -16,12 +16,12 @@ RequestExecutionLevel admin
 ; 経緯: add-pad-capture / テスト: installer_registers_and_removes_everything
 !define SYSTEM "$WINDIR\Sysnative"
 
-Name "PadBar"
+Name "PadChord"
 OutFile "${OUT}"
-BrandingText "PadBar ${VERSION}"
+BrandingText "PadChord ${VERSION}"
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "PadBar"
-VIAddVersionKey "FileDescription" "PadBar のインストーラー"
+VIAddVersionKey "ProductName" "PadChord"
+VIAddVersionKey "FileDescription" "PadChord のインストーラー"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" ""
 
@@ -49,7 +49,7 @@ VIAddVersionKey "LegalCopyright" ""
     SetErrorLevel 1
     Quit
   ${EndIf}
-  StrCpy $INSTDIR "$PROGRAMFILES64\PadBar"
+  StrCpy $INSTDIR "$PROGRAMFILES64\PadChord"
   SetShellVarContext all
   SetRegView 64
 !macroend
@@ -65,14 +65,14 @@ FunctionEnd
 
 ; 動いている常駐と設定画面を止め、置き換えられるようになるまで待つ。
 !macro StopAndRemoveFiles
-  nsExec::Exec '"${SYSTEM}\schtasks.exe" /End /TN PadBar'
+  nsExec::Exec '"${SYSTEM}\schtasks.exe" /End /TN PadChord'
   Pop $0
-  nsExec::Exec '"${SYSTEM}\taskkill.exe" /F /IM padbar-daemon.exe'
+  nsExec::Exec '"${SYSTEM}\taskkill.exe" /F /IM padchord-daemon.exe'
   Pop $0
-  nsExec::Exec '"${SYSTEM}\taskkill.exe" /F /IM PadBar.exe'
+  nsExec::Exec '"${SYSTEM}\taskkill.exe" /F /IM PadChord.exe'
   Pop $0
-  !insertmacro RemoveFile "padbar-daemon.exe"
-  !insertmacro RemoveFile "PadBar.exe"
+  !insertmacro RemoveFile "padchord-daemon.exe"
+  !insertmacro RemoveFile "PadChord.exe"
   !insertmacro RemoveFile "WebView2Loader.dll"
 !macroend
 
@@ -95,20 +95,20 @@ Section
   !insertmacro StopAndRemoveFiles
 
   SetOutPath "$INSTDIR"
-  File "${BIN}\padbar-daemon.exe"
-  File "${BIN}\PadBar.exe"
+  File "${BIN}\padchord-daemon.exe"
+  File "${BIN}\PadChord.exe"
   File "${BIN}\WebView2Loader.dll"
   File "${BIN}\THIRD-PARTY-LICENSES.txt"
 
   Call RegisterTask
-  nsExec::Exec '"${SYSTEM}\schtasks.exe" /Run /TN PadBar'
+  nsExec::Exec '"${SYSTEM}\schtasks.exe" /Run /TN PadChord'
   Pop $0
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  CreateShortCut "$SMPROGRAMS\PadBar.lnk" "$INSTDIR\PadBar.exe"
-  WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayName" "PadBar"
+  CreateShortCut "$SMPROGRAMS\PadChord.lnk" "$INSTDIR\PadChord.exe"
+  WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayName" "PadChord"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\PadBar.exe"
+  WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\PadChord.exe"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKLM "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
@@ -148,10 +148,10 @@ Function RegisterTask
   FileWriteUTF16LE $0 '    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>$\r$\n'
   FileWriteUTF16LE $0 '    <Priority>5</Priority>$\r$\n'
   FileWriteUTF16LE $0 '  </Settings>$\r$\n'
-  FileWriteUTF16LE $0 '  <Actions Context="Author"><Exec><Command>"$INSTDIR\padbar-daemon.exe"</Command></Exec></Actions>$\r$\n'
+  FileWriteUTF16LE $0 '  <Actions Context="Author"><Exec><Command>"$INSTDIR\padchord-daemon.exe"</Command></Exec></Actions>$\r$\n'
   FileWriteUTF16LE $0 '</Task>$\r$\n'
   FileClose $0
-  nsExec::ExecToStack '"${SYSTEM}\schtasks.exe" /Create /TN PadBar /XML "$INSTDIR\task.xml" /F'
+  nsExec::ExecToStack '"${SYSTEM}\schtasks.exe" /Create /TN PadChord /XML "$INSTDIR\task.xml" /F'
   Pop $0
   Pop $1
   Delete "$INSTDIR\task.xml"
@@ -183,7 +183,7 @@ Function RequireOwnAccount
   Call UserSid
   Pop $7
   ${If} $6 != $7
-    MessageBox MB_ICONSTOP "サインイン中のアカウントとは別のアカウントで許可されたため、入れられません。$\r$\n$\r$\nPadBar は、ゲームをするアカウント自身が管理者のときだけ使えます。Windows の「管理者保護」がオンの場合も使えません。" /SD IDOK
+    MessageBox MB_ICONSTOP "サインイン中のアカウントとは別のアカウントで許可されたため、入れられません。$\r$\n$\r$\nPadChord は、ゲームをするアカウント自身が管理者のときだけ使えます。Windows の「管理者保護」がオンの場合も使えません。" /SD IDOK
     SetErrorLevel 1
     Quit
   ${EndIf}
@@ -219,14 +219,14 @@ FunctionEnd
 ; 経緯: add-pad-capture / テスト: installer_reports_when_the_daemon_does_not_start
 Function WaitForDaemon
   ${For} $0 1 50
-    System::Call 'kernel32::OpenMutex(i 0x100000, i 0, t "Local\PadBarDaemon") p .r1'
+    System::Call 'kernel32::OpenMutex(i 0x100000, i 0, t "Local\PadChordDaemon") p .r1'
     ${If} $1 P<> 0
       System::Call 'kernel32::CloseHandle(p r1)'
       Return
     ${EndIf}
     Sleep 100
   ${Next}
-  MessageBox MB_ICONEXCLAMATION "ファイルは入りましたが、PadBar が動き始めませんでした。$\r$\n$\r$\nPC を再起動して、スタートメニューの「PadBar」に「動いています」と出るか確かめてください。出なければ、Windows の「スマート アプリ コントロール」やセキュリティ ソフトに止められている可能性があります。" /SD IDOK
+  MessageBox MB_ICONEXCLAMATION "ファイルは入りましたが、PadChord が動き始めませんでした。$\r$\n$\r$\nPC を再起動して、スタートメニューの「PadChord」に「動いています」と出るか確かめてください。出なければ、Windows の「スマート アプリ コントロール」やセキュリティ ソフトに止められている可能性があります。" /SD IDOK
   SetErrorLevel 1
   Quit
 FunctionEnd
@@ -234,18 +234,18 @@ FunctionEnd
 ; インストーラーから直接開くと、設定画面まで管理者権限で動く。エクスプローラーに開いてもらえば通常権限になる。
 ; 経緯: add-pad-capture / 手動: M1
 Function OpenSettings
-  Exec '"$WINDIR\explorer.exe" "$SMPROGRAMS\PadBar.lnk"'
+  Exec '"$WINDIR\explorer.exe" "$SMPROGRAMS\PadChord.lnk"'
 FunctionEnd
 
 Section Uninstall
   ; 先に登録を消す。止めた常駐が動き直さないようにするため。
-  nsExec::Exec '"${SYSTEM}\schtasks.exe" /Delete /TN PadBar /F'
+  nsExec::Exec '"${SYSTEM}\schtasks.exe" /Delete /TN PadChord /F'
   Pop $0
   !insertmacro StopAndRemoveFiles
   Delete "$INSTDIR\THIRD-PARTY-LICENSES.txt"
-  Delete "$INSTDIR\padbar.log"
+  Delete "$INSTDIR\padchord.log"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
-  Delete "$SMPROGRAMS\PadBar.lnk"
+  Delete "$SMPROGRAMS\PadChord.lnk"
   DeleteRegKey HKLM "${UNINSTALL_KEY}"
 SectionEnd

@@ -1,4 +1,4 @@
-use padbar_core::{Binding, Button, Chord, Config, ConfigError, MAX_CONFIG_BYTES};
+use padchord_core::{Binding, Button, Chord, Config, ConfigError, MAX_CONFIG_BYTES};
 
 fn with_keys(keys: &str) -> Result<Config, ConfigError> {
     Config::parse(&Config::default().to_toml().replacen("win+alt+printscreen", keys, 1))

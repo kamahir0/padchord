@@ -1,7 +1,7 @@
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
-use padbar_core::{Button, Config, ConfigError};
+use padchord_core::{Button, Config, ConfigError};
 use serde::Serialize;
 
 /// 設定ファイルの読み書き。

@@ -12,7 +12,7 @@ trap 'rm -f "$out"' EXIT
 # 秒数を超えたら打ち切る。出力は $out に残す。
 # パイプで受けると、裏に残る Wine のプロセスが閉じるまで毎回数秒待たされる。
 run() {
-  local elevate="$PADBAR_ELEVATE"
+  local elevate="$PADCHORD_ELEVATE"
   [[ "$*" == *unelevated_* ]] && elevate=
   perl -e 'alarm shift; exec @ARGV' "$1" "$WINE" ${elevate:+"$elevate"} "$exe" "${@:2}" >"$out" 2>&1 </dev/null
 }

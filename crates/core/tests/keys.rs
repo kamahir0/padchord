@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use padbar_core::{Chord, Config, Key, KeyStep, key_steps};
+use padchord_core::{Chord, Config, Key, KeyStep, key_steps};
 
 /// 送れるキーのすべてを、修飾キーなしと全部ありの両方で。
 fn every_sequence() -> Vec<Vec<KeyStep>> {

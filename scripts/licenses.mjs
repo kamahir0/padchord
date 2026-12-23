@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const TARGET = "x86_64-pc-windows-gnullvm";
-const SHIPPED = ["padbar-daemon", "padbar-settings"];
+const SHIPPED = ["padchord-daemon", "padchord-settings"];
 // ライセンス文を同梱していないライブラリの分。配布元から写して installer/licenses/ に置く。
 const COLLECTED = {
   "webview2-com": "webview2-rs.txt",
@@ -77,5 +77,5 @@ if (missing.length > 0) {
   process.exit(1);
 }
 sections.sort((a, b) => a.title.localeCompare(b.title));
-const intro = "PadBar に組み込んだライブラリの著作権表示とライセンス。";
+const intro = "PadChord に組み込んだライブラリの著作権表示とライセンス。";
 writeFileSync(process.argv[2], `${[intro, ...sections.map(({ text }) => text)].join(`\n\n${"-".repeat(78)}\n\n`)}\n`);

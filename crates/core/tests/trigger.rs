@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use padbar_core::{Binding, Button, Chord, Config, Hold, PadSet, RawPad};
+use padchord_core::{Binding, Button, Chord, Config, Hold, PadSet, RawPad};
 
 const LB: u16 = 0x0100;
 const RB: u16 = 0x0200;

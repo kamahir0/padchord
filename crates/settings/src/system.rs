@@ -1,4 +1,4 @@
-use padbar_core::Button;
+use padchord_core::Button;
 use serde::Serialize;
 
 /// 画面に出す、今の様子。
@@ -22,9 +22,9 @@ mod windows {
     use std::process::Command;
     use std::time::{Duration, Instant};
 
-    use padbar_core::{Chord, Config, Key};
-    use padbar_settings::PadView;
-    use padbar_win::{XInput, capture_keys, daemon_is_running, is_foreground, symbol};
+    use padchord_core::{Chord, Config, Key};
+    use padchord_settings::PadView;
+    use padchord_win::{XInput, capture_keys, daemon_is_running, is_foreground, symbol};
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows_sys::core::w;
@@ -76,7 +76,7 @@ mod windows {
     pub fn start_daemon() -> bool {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         Command::new("schtasks.exe")
-            .args(["/Run", "/TN", "PadBar"])
+            .args(["/Run", "/TN", "PadChord"])
             .creation_flags(CREATE_NO_WINDOW)
             .status()
             .is_ok_and(|status| status.success())
@@ -102,7 +102,7 @@ mod windows {
 /// Mac で画面だけを確かめるための代わり。
 #[cfg(not(windows))]
 mod stand_in {
-    use padbar_core::{Chord, Config};
+    use padchord_core::{Chord, Config};
 
     use super::Snapshot;
 

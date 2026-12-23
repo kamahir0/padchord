@@ -1,14 +1,14 @@
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use padbar_core::{Button, Config, ConfigError, MAX_CONFIG_BYTES};
-use padbar_daemon::{Log, Reload, Settings};
+use padchord_core::{Button, Config, ConfigError, MAX_CONFIG_BYTES};
+use padchord_daemon::{Log, Reload, Settings};
 
 struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("padbar-{name}-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("padchord-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&path).unwrap();
         Folder(path)
     }
@@ -77,7 +77,7 @@ fn oversized_file_is_not_read() {
 #[test]
 fn log_starts_over_when_it_grows_too_large() {
     let folder = Folder::new("log");
-    let path = folder.0.join("padbar.log");
+    let path = folder.0.join("padchord.log");
     let log = Log::new(path.clone(), || "時刻".into());
     log.write("最初");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "時刻 最初\n");

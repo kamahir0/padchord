@@ -4,7 +4,7 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::System::Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
 use windows_sys::core::{PCWSTR, w};
 
-const NAME: PCWSTR = w!("Local\\PadBarDaemon");
+const NAME: PCWSTR = w!("Local\\PadChordDaemon");
 
 /// 常駐が1つだけ動くための印。持っている間は、ほかの常駐が起動できない。
 pub struct DaemonLock(HANDLE);

@@ -1,7 +1,7 @@
 use std::time::Instant;
 
-use padbar_core::{Button, Config, RawPad};
-use padbar_settings::PadView;
+use padchord_core::{Button, Config, RawPad};
+use padchord_settings::PadView;
 
 const LB: u16 = 0x0100;
 const BACK: u16 = 0x0020;

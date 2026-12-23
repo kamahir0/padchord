@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use padbar_core::{Chord, Config};
-use padbar_settings::{Loaded, SaveError, Store};
-use padbar_win::config_path;
+use padchord_core::{Chord, Config};
+use padchord_settings::{Loaded, SaveError, Store};
+use padchord_win::config_path;
 use tauri::State;
 
 use system::{Monitor, Snapshot};
@@ -70,7 +70,7 @@ fn open_capture_settings() -> bool {
 }
 
 fn main() {
-    let path = config_path().unwrap_or_else(|| std::env::temp_dir().join("PadBar").join("config.toml"));
+    let path = config_path().unwrap_or_else(|| std::env::temp_dir().join("PadChord").join("config.toml"));
     tauri::Builder::default()
         .manage(Store::new(path))
         .manage(Mutex::new(Monitor::new()))

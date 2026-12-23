@@ -1,12 +1,12 @@
 [package]
-name = "padbar-win"
+name = "padchord-win"
 description = "常駐と設定画面が共に使う Windows の入出力"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-padbar-core.workspace = true
+padchord-core.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [

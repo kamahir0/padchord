@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{JoinHandle, sleep, spawn};
 use std::time::Duration;
 
-use padbar_core::{Chord, Key, KeyStep, key_steps};
-use padbar_win::{capture_keys, symbol};
+use padchord_core::{Chord, Key, KeyStep, key_steps};
+use padchord_win::{capture_keys, symbol};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_WIN,
     RegisterHotKey, SendInput, UnregisterHotKey,

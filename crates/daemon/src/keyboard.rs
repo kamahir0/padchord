@@ -1,7 +1,7 @@
 use std::thread::sleep;
 
-use padbar_core::{Key, KeyStep};
-use padbar_win::SENT_BY_DAEMON;
+use padchord_core::{Key, KeyStep};
+use padchord_win::SENT_BY_DAEMON;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC,
     MapVirtualKeyW, SendInput,

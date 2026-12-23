@@ -3,7 +3,7 @@ use std::io::{ErrorKind, Read};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use padbar_core::{Config, ConfigError, MAX_CONFIG_BYTES};
+use padchord_core::{Config, ConfigError, MAX_CONFIG_BYTES};
 
 /// 設定ファイルを見張り、使える最新の設定を持つ。
 pub struct Settings {

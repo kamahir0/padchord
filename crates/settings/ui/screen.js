@@ -37,14 +37,14 @@ const ASSIGNABLE = Object.keys(BUTTON_LABELS).filter((button) => !HOLD_ONLY.incl
 const POLL_MS = 50;
 const START_TIMEOUT_MS = 6000;
 const DOUBLE_CLICK_MS = 400;
-const STOPPED_TEXT = "PadBar が止まっているので、パッドを操作しても反応しません。";
+const STOPPED_TEXT = "PadChord が止まっているので、パッドを操作しても反応しません。";
 
 /** 今の様子ごとの見出しと、押しても動かないときの理由。 */
 const STATES = {
   running: { headline: "動いています" },
   waiting: { headline: "パッドを待っています" },
   paused: { headline: "一時停止中", reason: "一時停止中なので動きません" },
-  stopped: { headline: "止まっています", reason: "PadBar が止まっているので動きません" },
+  stopped: { headline: "止まっています", reason: "PadChord が止まっているので動きません" },
 };
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -340,7 +340,7 @@ export async function start(document, invoke) {
       if (document.activeElement === $("start")) $("enabled").focus();
       say("stopped-text", STOPPED_TEXT);
     } else if (waiting && Date.now() - startRequestedAt > START_TIMEOUT_MS) {
-      say("stopped-text", "起動できませんでした。PC を再起動しても直らなければ、PadBar を入れ直してください。");
+      say("stopped-text", "起動できませんでした。PC を再起動しても直らなければ、PadChord を入れ直してください。");
     } else if (waiting) {
       return;
     }

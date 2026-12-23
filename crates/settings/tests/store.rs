@@ -1,19 +1,19 @@
 use std::path::PathBuf;
 
-use padbar_core::{Button, Config};
-use padbar_settings::{Loaded, SaveError, Store};
+use padchord_core::{Button, Config};
+use padchord_settings::{Loaded, SaveError, Store};
 
 struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("padbar-store-{name}-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("padchord-store-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         Folder(path)
     }
 
     fn file(&self) -> PathBuf {
-        self.0.join("PadBar").join("config.toml")
+        self.0.join("PadChord").join("config.toml")
     }
 }
 
@@ -39,13 +39,13 @@ fn saving_leaves_only_the_finished_file() {
     config.bindings[1].button = Button::Y;
     store.save(&config).unwrap();
     assert_eq!(store.load(), Loaded { config, broken: false });
-    assert_eq!(std::fs::read_dir(folder.0.join("PadBar")).unwrap().count(), 1);
+    assert_eq!(std::fs::read_dir(folder.0.join("PadChord")).unwrap().count(), 1);
 }
 
 #[test]
 fn broken_settings_are_reported_not_overwritten() {
     let folder = Folder::new("broken");
-    std::fs::create_dir_all(folder.0.join("PadBar")).unwrap();
+    std::fs::create_dir_all(folder.0.join("PadChord")).unwrap();
     std::fs::write(folder.file(), "enabled = tr").unwrap();
     assert_eq!(Store::new(folder.file()).load(), Loaded { config: Config::default(), broken: true });
     assert_eq!(std::fs::read_to_string(folder.file()).unwrap(), "enabled = tr");

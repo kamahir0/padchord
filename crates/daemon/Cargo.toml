@@ -1,13 +1,13 @@
 [package]
-name = "padbar-daemon"
+name = "padchord-daemon"
 description = "管理者権限で常駐し、パッドの操作に応じて Game Bar のキーを送る"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-padbar-core.workspace = true
-padbar-win.workspace = true
+padchord-core.workspace = true
+padchord-win.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [

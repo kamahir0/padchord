@@ -1,14 +1,14 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "PadBar",
-  "identifier": "local.padbar.settings",
+  "productName": "PadChord",
+  "identifier": "local.padchord.settings",
   "build": { "frontendDist": "./ui" },
   "app": {
     "withGlobalTauri": true,
     "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost" },
     "windows": [
       {
-        "title": "PadBar",
+        "title": "PadChord",
         "width": 560,
         "height": 720,
         "minWidth": 400,

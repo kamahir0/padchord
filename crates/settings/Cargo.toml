@@ -1,23 +1,23 @@
 [package]
-name = "padbar-settings"
+name = "padchord-settings"
 description = "設定画面。通常権限で動き、閉じれば終わる"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
 [lib]
-name = "padbar_settings"
+name = "padchord_settings"
 
 [[bin]]
-name = "PadBar"
+name = "PadChord"
 path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = "2"
 
 [dependencies]
-padbar-core.workspace = true
-padbar-win.workspace = true
+padchord-core.workspace = true
+padchord-win.workspace = true
 serde.workspace = true
 tauri = "2"
 

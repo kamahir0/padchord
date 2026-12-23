@@ -1,4 +1,4 @@
-use padbar_core::{Chord, ChordRecorder, Recorded};
+use padchord_core::{Chord, ChordRecorder, Recorded};
 
 const ENTER: u8 = 0x0D;
 const ESCAPE: u8 = 0x1B;

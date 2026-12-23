@@ -315,7 +315,7 @@ test("screen_never_claims_to_work_when_it_does_not", async () => {
   assert.match(screen.$("pressed").textContent, /→ Win \+ Alt \+ PrtScn（スクショ）$/);
   screen.state.daemon_running = false;
   await screen.settle();
-  assert.match(screen.$("pressed").textContent, /（スクショ）。PadBar が止まっているので動きません/);
+  assert.match(screen.$("pressed").textContent, /（スクショ）。PadChord が止まっているので動きません/);
   assert.equal(screen.document.querySelector(".matched"), null);
   Object.assign(screen.state, { daemon_running: true, pad_connected: false, buttons: [], fired: [] });
   await screen.settle();

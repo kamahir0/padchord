@@ -1,6 +1,6 @@
 use std::ffi::c_void;
 
-use padbar_core::RawPad;
+use padchord_core::RawPad;
 use windows_sys::Win32::Foundation::HMODULE;
 use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,

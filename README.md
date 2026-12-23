@@ -1,6 +1,6 @@
-# PadBar
+# PadChord
 
-ゲームパッドのボタンでキーを送り、Xbox Game Bar の録画とスクショを呼び出す、Windows 用の小さな常駐ツール。
+ゲームパッドの同時押し（chord）でキーを送り、Xbox Game Bar の録画とスクショを呼び出す、Windows 用の小さな常駐ツール。
 
 | 操作（初期設定） | 送るキー | Game Bar の動作 |
 |---|---|---|
@@ -15,7 +15,7 @@ Steam は要らない。管理者権限で動くゲームの上でも効く。
 
 ## 入れ方
 
-1. [Releases](https://github.com/kamahir0/padbar/releases/latest) から `PadBar-Setup-<版>.exe` をダウンロードする
+1. [Releases](https://github.com/kamahir0/padchord/releases/latest) から `PadChord-Setup-<版>.exe` をダウンロードする
 2. ふだんゲームをするアカウント（管理者）で実行し、許可ダイアログで「はい」を押す
 3. 終わり。以後は PC を起動するだけで使える
 
@@ -24,7 +24,7 @@ Steam は要らない。管理者権限で動くゲームの上でも効く。
 公開しているインストーラーは、このリポジトリのソースから GitHub Actions が作っている。次のコマンドで確かめられる。
 
 ```bash
-gh attestation verify PadBar-Setup-<版>.exe --repo kamahir0/padbar
+gh attestation verify PadChord-Setup-<版>.exe --repo kamahir0/padchord
 ```
 
 次の PC では使えない。
@@ -35,10 +35,10 @@ gh attestation verify PadBar-Setup-<版>.exe --repo kamahir0/padbar
 
 使えるのは、入れたアカウント1つだけ。
 
-ボタンやキーを変えたいときは、スタートメニューの「PadBar」を開く。
+ボタンやキーを変えたいときは、スタートメニューの「PadChord」を開く。
 Game Bar 側でショートカットを変えているなら、同じキーを「送るキー」に登録する。閉じれば画面のプロセスは消え、常駐だけが残る。
 
-やめるときは Windows の「アプリ」から削除する。設定（`%APPDATA%\PadBar`）と画面の一時データ（`%LOCALAPPDATA%\local.padbar.settings`）は残る。
+やめるときは Windows の「アプリ」から削除する。設定（`%APPDATA%\PadChord`）と画面の一時データ（`%LOCALAPPDATA%\local.padchord.settings`）は残る。
 
 オンラインゲームでは、キー送信ツールの利用が規約に触れないか先に確かめること。
 

@@ -40,7 +40,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer
-          path: dist/PadBar-Setup-*.exe
+          path: dist/PadChord-Setup-*.exe
           if-no-files-found: error
 
   # 同じインストーラーを、本物の Windows に入れて消す。
@@ -59,8 +59,8 @@ jobs:
       - name: 導入、設定画面、削除を確かめる
         shell: pwsh
         run: |
-          $env:PADBAR_SETUP = (Get-Item dist/PadBar-Setup-*.exe).FullName
-          $env:PADBAR_SCREENSHOT = "$PWD\settings.png"
+          $env:PADCHORD_SETUP = (Get-Item dist/PadChord-Setup-*.exe).FullName
+          $env:PADCHORD_SCREENSHOT = "$PWD\settings.png"
           node --test tests/real-windows/installer.test.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -93,11 +93,11 @@ jobs:
       - name: タグ、プログラム、変更履歴の版がそろっているか確かめる
         run: |
           version="${TAG#v}"
-          test -f "dist/PadBar-Setup-$version.exe" || { echo "::error::タグ $TAG と Cargo.toml の版が違う"; exit 1; }
+          test -f "dist/PadChord-Setup-$version.exe" || { echo "::error::タグ $TAG と Cargo.toml の版が違う"; exit 1; }
           awk -v heading="## $version" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md || { echo "::error::CHANGELOG.md に「## $version」がない"; exit 1; }
-          (cd dist && sha256sum "PadBar-Setup-$version.exe" > SHA256SUMS.txt)
+          (cd dist && sha256sum "PadChord-Setup-$version.exe" > SHA256SUMS.txt)
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/PadBar-Setup-*.exe
-      - run: gh release create "$TAG" --verify-tag --title "PadBar ${TAG#v}" --notes-file notes.md dist/*
+          subject-path: dist/PadChord-Setup-*.exe
+      - run: gh release create "$TAG" --verify-tag --title "PadChord ${TAG#v}" --notes-file notes.md dist/*
