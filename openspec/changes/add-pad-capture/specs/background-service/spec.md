@@ -1,0 +1,77 @@
+# Spec Delta
+
+## Purpose
+
+管理者権限で静かに常駐し、パッドの操作を待つ。設定画面から変えた内容に追従し、決められたキーを送る以外のことはしない。
+
+## ADDED Requirements
+
+### Requirement: 送れるキーを限る
+
+設定で選べるキーは、Game Bar の既定のショートカットと `Ctrl+Shift+F1`〜`F12` だけでなければならない (MUST)。（根幹: C7）
+
+#### Scenario: 一覧にないキーを設定ファイルに書く
+
+- **WHEN** 設定ファイルに `Win+R` や `Ctrl+Shift+A` を書く
+- **THEN** 設定全体を無効とみなし、送らない
+- **検証**: 自動 only_listed_shortcuts_are_accepted
+
+#### Scenario: 知らない項目を設定ファイルに書く
+
+- **WHEN** 設定ファイルに、決められていない項目を書く
+- **THEN** 設定全体を無効とみなす
+- **検証**: 自動 unknown_settings_are_rejected
+
+### Requirement: 設定の変更に追従する
+
+設定ファイルが変わったら、再起動なしで反映しなければならない (MUST)。（根幹: C5）
+
+#### Scenario: 設定画面でボタンを変える
+
+- **WHEN** 常駐したまま、設定ファイルのボタンを変える
+- **THEN** 数秒以内に新しいボタンで反応する
+- **検証**: 自動 changed_settings_apply_without_restart
+
+#### Scenario: 設定ファイルがない
+
+- **WHEN** 入れた直後で、設定ファイルがまだない
+- **THEN** 初期設定で動く
+- **検証**: 自動 pad_input_reaches_other_programs_as_hotkeys
+
+#### Scenario: 設定ファイルが壊れる
+
+- **WHEN** 動いている間に、設定ファイルが読めない内容になる
+- **THEN** 直前の設定のまま動き続ける
+- **検証**: 自動 broken_settings_keep_the_last_good_ones
+
+#### Scenario: 一時停止する
+
+- **WHEN** 設定で「使う」をオフにする
+- **THEN** 操作しても何も送らない
+- **検証**: 自動 disabled_settings_send_nothing
+
+### Requirement: 二重に動かない
+
+同じ利用者の画面で、常駐は1つだけ動かなければならない (MUST)。（根幹: C1）
+
+#### Scenario: もう一度起動する
+
+- **WHEN** 常駐が動いている間に、もう一度起動する
+- **THEN** 後から起動したほうが何もせず終わる
+- **検証**: 自動 second_daemon_exits
+
+### Requirement: 利用者の書ける場所に触れない
+
+常駐は、通常権限で書き換えられる場所に書き込んではならず、設定ファイルの中身を記録に出してはならない (MUST NOT)。（根幹: C7）
+
+#### Scenario: 設定ファイルに読めない内容がある
+
+- **WHEN** 設定ファイルが別のファイルへのリンクで、中身を設定として読めない
+- **THEN** 記録には理由の種類だけを残し、中身は残さない
+- **検証**: 自動 log_never_contains_settings_content
+
+#### Scenario: 大きすぎるファイルを読まされる
+
+- **WHEN** 設定ファイルが 64KB を超える
+- **THEN** 読まずに無効とみなす
+- **検証**: 自動 oversized_settings_are_rejected

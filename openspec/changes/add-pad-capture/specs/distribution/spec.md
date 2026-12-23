@@ -1,0 +1,60 @@
+# Spec Delta
+
+## Purpose
+
+1つのインストーラーを実行するだけで使える状態にし、以後は PC を起動するだけで動くようにする。更新と削除も、跡を残さず1回の操作で済ませる。
+
+## ADDED Requirements
+
+### Requirement: 入れるだけで使える
+
+インストーラーを1回実行したら、再起動や追加の設定なしで使えなければならない (MUST)。（根幹: C4, C5）
+
+#### Scenario: 初めて入れる
+
+- **WHEN** インストーラーを実行し、許可を1回押す
+- **THEN** 常駐が動き始め、スタートメニューに設定画面が現れる
+- **検証**: 自動 installer_registers_and_removes_everything
+- **検証**: 手動 M1
+
+### Requirement: 起動するだけで動く
+
+Windows にサインインしたら、許可ダイアログを出さずに管理者権限で常駐しなければならない (MUST)。（根幹: C3, C4）
+
+#### Scenario: PC を再起動する
+
+- **WHEN** PC を再起動してサインインする
+- **THEN** 何も押さずに、パッドの操作が効く
+- **検証**: 手動 M6
+
+#### Scenario: 長く動かし続ける
+
+- **WHEN** 何日も電源を入れたままにする、または電源ケーブルを抜く
+- **THEN** 常駐は止まらない
+- **検証**: 自動 task_never_stops_by_itself
+
+### Requirement: 書き換えられない場所に置く
+
+管理者権限で動くファイルは、通常権限で書き換えられない場所に置き、起動する場所を環境変数で指定してはならない (MUST NOT)。（根幹: C7）
+
+#### Scenario: 登録された内容を見る
+
+- **WHEN** 自動起動の登録内容を見る
+- **THEN** Program Files の下の、変数を含まない完全なパスが書かれている
+- **検証**: 自動 task_runs_fixed_path_with_highest_privilege
+
+### Requirement: 更新と削除ができる
+
+新しいインストーラーを上から実行すれば更新でき、削除すれば自動起動もファイルも残してはならない (MUST NOT)。（根幹: C5）
+
+#### Scenario: 動いたまま更新する
+
+- **WHEN** 常駐と設定画面が動いている状態で、もう一度インストーラーを実行する
+- **THEN** 新しいファイルに置き換わり、常駐が動き直す。ボタンの設定は変わらない
+- **検証**: 自動 installer_updates_while_running
+
+#### Scenario: 削除する
+
+- **WHEN** Windows の「アプリ」から削除する
+- **THEN** 常駐が止まり、自動起動の登録とファイルが消える
+- **検証**: 自動 installer_registers_and_removes_everything

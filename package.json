@@ -1,5 +1,5 @@
 {
-  "name": "workflow",
+  "name": "padbar",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.20.0" },
