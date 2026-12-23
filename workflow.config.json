@@ -9,6 +9,7 @@
     "npm run --silent test:workflow",
     "npm run --silent test:screen",
     "bash -c 'source scripts/env.sh && cargo fmt --check && cargo clippy -q --workspace --all-targets -- -D warnings && cargo test -q --workspace'",
-    "./scripts/test-windows.sh"
+    "./scripts/test-windows.sh",
+    "./scripts/test-installer.sh"
   ]
 }

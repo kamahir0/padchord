@@ -1,0 +1,109 @@
+// 本物のインストーラーを Wine の上で実行し、導入・更新・削除の結果を確かめる。
+// scripts/test-installer.sh から、組み立てたインストーラーと偽の schtasks を渡して動かす。
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const { WINE, WINEPREFIX, PADBAR_SETUP, PADBAR_FAKE_SCHTASKS } = process.env;
+const drive = join(WINEPREFIX, "drive_c");
+const app = join(drive, "Program Files/PadBar");
+const record = join(drive, "padbar-test");
+const shortcut = join(drive, "ProgramData/Microsoft/Windows/Start Menu/Programs/PadBar.lnk");
+const config = join(record, "PadBar/config.toml");
+const UNINSTALL_KEY = "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PadBar";
+
+const env = { ...process.env, APPDATA: "C:\\padbar-test", WINEDLLOVERRIDES: "schtasks.exe=n" };
+
+function wine(...args) {
+  const result = spawnSync(WINE, args, { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 40_000 });
+  assert.equal(result.error, undefined);
+  return result;
+}
+
+async function until(what, condition) {
+  for (let i = 0; i < 200; i++) {
+    if (condition()) return;
+    await sleep(50);
+  }
+  assert.fail(`${what} にならない`);
+}
+
+const log = () => (existsSync(join(app, "padbar.log")) ? readFileSync(join(app, "padbar.log"), "utf8") : "");
+const starts = () => log().split("起動").length - 1;
+const running = (name) => wine("tasklist.exe").stdout.includes(name);
+const task = () => readFileSync(join(record, "task.xml"), "utf16le");
+const schtasks = () => readFileSync(join(record, "schtasks.log"), "utf8").trim().split(/\r?\n/);
+const element = (name) => [...task().matchAll(new RegExp(`<${name}>(.*?)</${name}>`, "g"))].map((match) => match[1]);
+
+function stopEverything() {
+  for (const name of ["padbar-daemon.exe", "PadBar.exe"]) wine("taskkill.exe", "/F", "/IM", name);
+}
+
+before(async () => {
+  copyFileSync(PADBAR_FAKE_SCHTASKS, join(drive, "windows/system32/schtasks.exe"));
+  stopEverything();
+  rmSync(record, { recursive: true, force: true });
+  rmSync(app, { recursive: true, force: true });
+  mkdirSync(join(record, "PadBar"), { recursive: true });
+  // 別の場所を指定されても、決めた場所に入れなければならない。
+  assert.equal(wine(PADBAR_SETUP, "/S", "/D=C:\\padbar-test\\elsewhere").status, 0);
+  await until("常駐が動いている状態", () => starts() === 1);
+});
+
+after(stopEverything);
+
+test("task_runs_fixed_path_with_highest_privilege", () => {
+  assert.deepEqual(element("Command"), ['"C:\\Program Files\\PadBar\\padbar-daemon.exe"']);
+  assert.deepEqual(element("RunLevel"), ["HighestAvailable"]);
+  assert.deepEqual(element("LogonType"), ["InteractiveToken"]);
+  assert.ok(!existsSync(join(record, "elsewhere")));
+  assert.ok(!existsSync(join(app, "task.xml")));
+});
+
+test("task_starts_when_the_same_user_signs_in", () => {
+  const [trigger, principal] = element("UserId");
+  assert.match(principal, /^S-1-5-[\d-]+$/);
+  assert.equal(trigger, principal);
+  assert.match(task(), /<LogonTrigger><Enabled>true<\/Enabled>/);
+});
+
+test("task_never_stops_by_itself", () => {
+  assert.deepEqual(element("ExecutionTimeLimit"), ["PT0S"]);
+  assert.deepEqual(element("StopIfGoingOnBatteries"), ["false"]);
+  assert.deepEqual(element("DisallowStartIfOnBatteries"), ["false"]);
+  // 4〜6 が「通常」。指定しないと 7（通常以下）になる。
+  assert.deepEqual(element("Priority"), ["5"]);
+});
+
+test("installer_updates_while_running", async () => {
+  writeFileSync(config, 'hold = "guide"\n');
+  // 設定画面は Wine では動かないので、開いたままの別のプログラムで代える。
+  const screen = join(app, "PadBar.exe");
+  const size = statSync(screen).size;
+  copyFileSync(PADBAR_FAKE_SCHTASKS, screen);
+  spawn(WINE, [screen], { env, stdio: "ignore" });
+  await until("設定画面が開いている状態", () => running("PadBar.exe"));
+
+  assert.equal(wine(PADBAR_SETUP, "/S").status, 0);
+  await until("常駐が動き直した状態", () => starts() === 2);
+  assert.equal(statSync(screen).size, size);
+  assert.ok(!running("PadBar.exe"));
+  assert.equal(readFileSync(config, "utf8"), 'hold = "guide"\n');
+});
+
+test("installer_registers_and_removes_everything", async () => {
+  assert.ok(existsSync(shortcut));
+  assert.match(wine("reg.exe", "query", UNINSTALL_KEY, "/v", "UninstallString").stdout, /uninstall\.exe/);
+
+  wine(join(app, "uninstall.exe"), "/S");
+  await until("フォルダが消えた状態", () => !existsSync(app));
+  await until("登録が消えた状態", () => wine("reg.exe", "query", UNINSTALL_KEY).status !== 0);
+  assert.ok(!existsSync(shortcut));
+  assert.ok(!existsSync(join(record, "task.xml")));
+  assert.ok(!running("padbar-daemon.exe"));
+  assert.equal(schtasks().findIndex((line) => line.startsWith("/Delete")), schtasks().length - 2, "止める前に登録を消す");
+  assert.ok(existsSync(config), "ボタンの設定は残す");
+});
