@@ -134,6 +134,7 @@
 
 - **WHEN** 設定画面を閉じる
 - **THEN** 設定画面のプロセスがすべて終わり、常駐は動き続ける
+- **検証**: 自動 real_windows_leaves_no_process_after_closing_settings
 - **検証**: 手動 M4
 
 ### Requirement: 直前30秒録画の前提を案内する

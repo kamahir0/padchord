@@ -4,9 +4,9 @@
 
 ## 2. CI
 
-- [ ] 2.1 検査と組み立てを CI で動かす
-- [ ] 2.2 本物の Windows で `tests/real-windows/` が通る
-- [ ] 2.3 タグを付けたら、確かめ終えたものが Releases に載る
+- [x] 2.1 検査と組み立てを CI で動かす
+- [x] 2.2 本物の Windows で `tests/real-windows/` が通る
+- [x] 2.3 タグを付けたら、確かめ終えたものが Releases に載る
 
 ## 3. 公開
 
