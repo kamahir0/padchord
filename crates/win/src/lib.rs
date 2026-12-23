@@ -1,10 +1,14 @@
 //! 常駐と設定画面が共に使う Windows の入出力。
 
 #[cfg(windows)]
+mod elevation;
+#[cfg(windows)]
 mod instance;
 #[cfg(windows)]
 mod xinput;
 
+#[cfg(windows)]
+pub use elevation::is_elevated;
 #[cfg(windows)]
 pub use instance::{DaemonLock, daemon_is_running};
 #[cfg(windows)]

@@ -6,10 +6,15 @@ exe="$1"
 out="$(mktemp)"
 trap 'rm -f "$out"' EXIT
 
+# 常駐は管理者権限でしか動かないので、テストも管理者権限で動かす。
+# 名前が unelevated_ で始まるものだけは、通常権限で動かす。
+#
 # 秒数を超えたら打ち切る。出力は $out に残す。
 # パイプで受けると、裏に残る Wine のプロセスが閉じるまで毎回数秒待たされる。
 run() {
-  perl -e 'alarm shift; exec @ARGV' "$1" "$WINE" "$exe" "${@:2}" >"$out" 2>&1 </dev/null
+  local elevate="$PADBAR_ELEVATE"
+  [[ "$*" == *unelevated_* ]] && elevate=
+  perl -e 'alarm shift; exec @ARGV' "$1" "$WINE" ${elevate:+"$elevate"} "$exe" "${@:2}" >"$out" 2>&1 </dev/null
 }
 
 run 60 --list

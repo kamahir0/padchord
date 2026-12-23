@@ -31,8 +31,9 @@
 
 #### Scenario: 片方のボタンだけを押す
 
-- **WHEN** 動作のボタンだけを押す
-- **THEN** 何を押したままにする必要があるかを伝える
+- **WHEN** 動作のボタンだけを押す、または逆の順で押す
+- **THEN** 動いたようには見せず、正しい押し方を伝える
+- **検証**: 自動 screen_judges_chords_like_the_daemon
 - **検証**: 自動 pressing_only_the_action_button_tells_what_is_missing
 
 ### Requirement: 割り当てを変えられる

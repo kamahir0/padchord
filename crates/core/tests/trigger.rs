@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use padbar_core::{Action, Binding, Button, Config, Hold, PadSet, PadWatcher, RawPad, Shortcut};
+use padbar_core::{Action, Binding, Button, Config, Hold, PadSet, RawPad, Shortcut};
 
 const LB: u16 = 0x0100;
 const RB: u16 = 0x0200;
@@ -9,21 +9,21 @@ const GUIDE: u16 = 0x0400;
 
 /// 16ミリ秒ごとに状態を流し込む、1台のパッド。
 struct Pad {
-    watcher: PadWatcher,
+    pads: PadSet,
     config: Config,
     now: Instant,
 }
 
 impl Pad {
     fn new(config: Config) -> Self {
-        let mut pad = Pad { watcher: PadWatcher::default(), config, now: Instant::now() };
+        let mut pad = Pad { pads: PadSet::default(), config, now: Instant::now() };
         assert_eq!(pad.press(0), None);
         pad
     }
 
     fn send(&mut self, raw: RawPad) -> Option<Action> {
         self.now += Duration::from_millis(16);
-        self.watcher.update(raw, &self.config, self.now)
+        self.pads.poll(&self.config, self.now, |slot| (slot == 0).then_some(raw)).pop()
     }
 
     fn press(&mut self, buttons: u16) -> Option<Action> {
@@ -32,6 +32,11 @@ impl Pad {
 
     fn pull_right(&mut self, buttons: u16, right_trigger: u8) -> Option<Action> {
         self.send(RawPad { buttons, right_trigger, ..RawPad::default() })
+    }
+
+    fn unplug(&mut self) {
+        self.pads.poll(&self.config, self.now, |_| None);
+        self.wait(1000);
     }
 
     fn wait(&mut self, millis: u64) {
@@ -85,7 +90,7 @@ fn hold_button_pressed_later_does_nothing() {
 #[test]
 fn buttons_held_at_connection_do_nothing() {
     let mut pad = Pad::new(Config::default());
-    pad.watcher.disconnect();
+    pad.unplug();
     assert_eq!(pad.press(BACK | LB), None);
     assert_eq!(pad.press(BACK | LB), None);
     assert_eq!(pad.press(BACK), None);
@@ -105,6 +110,20 @@ fn chords_do_not_span_pads() {
     assert_eq!(pads.poll(&config, now, both(0, 0)), []);
     assert_eq!(pads.poll(&config, now, both(BACK, LB)), []);
     assert_eq!(pads.poll(&config, now, both(BACK | RB, LB)), [Action::Record]);
+}
+
+#[test]
+fn mirrored_pad_fires_once() {
+    let config = Config::default();
+    let mut pads = PadSet::default();
+    let now = Instant::now();
+    pads.poll(&config, now, |_| pressed(0));
+    // 写しのほうが少し遅れて届いても、1回と数える。
+    assert_eq!(
+        pads.poll(&config, now, |slot| pressed(if slot == 0 { BACK | RB } else { 0 })),
+        [Action::Record]
+    );
+    assert_eq!(pads.poll(&config, now + Duration::from_millis(16), |_| pressed(BACK | RB)), []);
 }
 
 #[test]
@@ -203,6 +222,6 @@ fn unassigned_action_never_fires() {
 fn reports_buttons_being_pressed() {
     let mut pad = Pad::new(Config::default());
     pad.pull_right(BACK, 255);
-    let pressed: Vec<_> = pad.watcher.buttons().iter().collect();
+    let pressed: Vec<_> = pad.pads.buttons().iter().collect();
     assert_eq!(pressed, [Button::Rt, Button::Back]);
 }

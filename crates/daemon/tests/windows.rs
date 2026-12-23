@@ -3,7 +3,7 @@
 #![cfg(windows)]
 
 use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::process::{Child, Command, ExitStatus};
 use std::sync::{Mutex, MutexGuard};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -125,6 +125,18 @@ impl Drop for Desk {
     }
 }
 
+fn wait_for_exit(mut daemon: Child) -> ExitStatus {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        if let Some(status) = daemon.try_wait().unwrap() {
+            return status;
+        }
+        sleep(Duration::from_millis(20));
+    }
+    let _ = daemon.kill();
+    panic!("常駐が終わらない");
+}
+
 #[test]
 fn pad_input_reaches_other_programs_as_hotkeys() {
     let mut desk = Desk::new("hotkeys");
@@ -179,21 +191,17 @@ fn guide_button_is_read_through_ordinal_100() {
 fn second_daemon_exits() {
     let mut desk = Desk::new("second");
     desk.start();
-    let mut second = desk.spawn();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let status = loop {
-        if let Some(status) = second.try_wait().unwrap() {
-            break status;
-        }
-        if Instant::now() > deadline {
-            let _ = second.kill();
-            panic!("2つ目が終わらない");
-        }
-        sleep(Duration::from_millis(20));
-    };
-    assert!(status.success());
+    assert!(wait_for_exit(desk.spawn()).success());
     assert!(padbar_win::daemon_is_running());
     assert_eq!(desk.log().matches("起動").count(), 1);
+}
+
+#[test]
+fn unelevated_daemon_exits() {
+    let desk = Desk::new("unelevated");
+    assert!(!padbar_win::is_elevated(), "通常権限で動かすこと");
+    assert!(wait_for_exit(desk.spawn()).success());
+    assert_eq!(desk.log(), "");
 }
 
 #[test]

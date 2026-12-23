@@ -22,8 +22,8 @@ fn save(store: State<Store>, config: Config) -> Result<(), SaveError> {
 }
 
 #[tauri::command]
-fn snapshot(monitor: State<Mutex<Monitor>>) -> Snapshot {
-    monitor.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).snapshot()
+fn snapshot(monitor: State<Mutex<Monitor>>, config: Config) -> Snapshot {
+    monitor.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).snapshot(&config)
 }
 
 #[tauri::command(async)]

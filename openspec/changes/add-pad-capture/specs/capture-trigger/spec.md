@@ -73,6 +73,12 @@
 - **THEN** 2回目は送らない
 - **検証**: 自動 bounce_does_not_toggle_recording_twice
 
+#### Scenario: 1台のパッドが2台に見える
+
+- **WHEN** 仮想パッドを作るソフトが動いていて、同じ操作が2つの番号から届く
+- **THEN** 1回だけ反応する
+- **検証**: 自動 mirrored_pad_fires_once
+
 #### Scenario: 間を空けて押し直す
 
 - **WHEN** −を押したまま、300ミリ秒より後に同じボタンを押し直す

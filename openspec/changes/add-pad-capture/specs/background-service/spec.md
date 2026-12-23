@@ -60,6 +60,12 @@
 - **THEN** 後から起動したほうが何もせず終わる
 - **検証**: 自動 second_daemon_exits
 
+#### Scenario: 管理者権限なしで起動する
+
+- **WHEN** 常駐の exe を直接開くなど、管理者権限なしで起動する
+- **THEN** 何もせず終わり、管理者権限の常駐の起動を妨げない
+- **検証**: 自動 unelevated_daemon_exits
+
 ### Requirement: 利用者の書ける場所に触れない
 
 常駐は、通常権限で書き換えられる場所に書き込んではならず、設定ファイルの中身を記録に出してはならない (MUST NOT)。（根幹: C7）
@@ -73,5 +79,6 @@
 #### Scenario: 大きすぎるファイルを読まされる
 
 - **WHEN** 設定ファイルが 64KB を超える
-- **THEN** 読まずに無効とみなす
+- **THEN** 中身にかかわらず無効とみなす
 - **検証**: 自動 oversized_settings_are_rejected
+- **検証**: 自動 oversized_file_is_not_read

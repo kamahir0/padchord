@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use padbar_core::{PadSet, key_steps};
 use padbar_daemon::{Log, Reload, Settings};
-use padbar_win::{DaemonLock, XInput, config_path};
+use padbar_win::{DaemonLock, XInput, config_path, is_elevated};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
 use crate::keyboard;
@@ -14,6 +14,12 @@ const IDLE_POLL: Duration = Duration::from_millis(250);
 const RELOAD: Duration = Duration::from_secs(1);
 
 pub fn run() {
+    // 通常権限のまま居座ると、「動いています」と見えるのに管理者権限のゲームには効かず、
+    // 後から起動した管理者権限の常駐まで締め出してしまう。
+    // 経緯: add-pad-capture / テスト: unelevated_daemon_exits
+    if !is_elevated() {
+        return;
+    }
     let Some(_lock) = DaemonLock::acquire() else { return };
     let Ok(exe) = std::env::current_exe() else { return };
     let log = Log::new(exe.with_file_name("padbar.log"), local_time);

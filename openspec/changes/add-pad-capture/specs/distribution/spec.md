@@ -17,6 +17,18 @@
 - **検証**: 自動 installer_registers_and_removes_everything
 - **検証**: 手動 M1
 
+#### Scenario: ゲームをするのとは別のアカウントで許可する
+
+- **WHEN** 標準ユーザーでサインインし、別の管理者のパスワードで許可する
+- **THEN** 何も変えずに、使えない理由を伝えて終わる
+- **検証**: 自動 installer_stops_for_a_different_account
+
+#### Scenario: 入れたのに動き始めない
+
+- **WHEN** セキュリティ機能などに止められて、常駐が動き始めない
+- **THEN** 「もう使えます」とは出さず、確かめることを伝える
+- **検証**: 自動 installer_reports_when_the_daemon_does_not_start
+
 ### Requirement: 起動するだけで動く
 
 Windows にサインインしたら、許可ダイアログを出さずに管理者権限で常駐しなければならない (MUST)。（根幹: C3, C4）

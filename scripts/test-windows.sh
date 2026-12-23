@@ -3,11 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/env.sh
-
 source scripts/wine-prefix.sh
 
 x86_64-w64-mingw32-clang -shared -O1 -static tests/fake-xinput/xinput1_4.c tests/fake-xinput/xinput1_4.def \
   -o "$WINEPREFIX/drive_c/windows/system32/xinput1_4.dll"
+PADBAR_ELEVATE="$PWD/target/elevate.exe"
+x86_64-w64-mingw32-windres -I tests/elevate tests/elevate/elevate.rc -o target/elevate.o
+x86_64-w64-mingw32-clang -municode -O1 -static tests/elevate/elevate.c target/elevate.o -o "$PADBAR_ELEVATE"
+export PADBAR_ELEVATE
 export WINEDLLOVERRIDES="xinput1_4=n"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUNNER="$PWD/scripts/wine-runner.sh"
 cargo test --quiet --target x86_64-pc-windows-gnullvm -p padbar-daemon --test windows

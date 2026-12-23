@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dist/PadBar-Setup-<版>.exe を作る。
+# dist/PadBar-Setup-<版>.exe を作る。出力先と、makensis に足す引数を渡せる（テスト用）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/env.sh
@@ -9,7 +9,7 @@ target=x86_64-pc-windows-gnullvm
 cargo build --quiet --release --target "$target" -p padbar-daemon -p padbar-settings
 
 mkdir -p dist
-out="$PWD/dist/PadBar-Setup-$version.exe"
+out="${1:-$PWD/dist/PadBar-Setup-$version.exe}"
 # makensis は、環境の文字コードが UTF-8 でないと日本語を読めない。
-LC_ALL=en_US.UTF-8 makensis -V2 -WX -INPUTCHARSET UTF8 "-DVERSION=$version" "-DBIN=$PWD/target/$target/release" "-DOUT=$out" installer/padbar.nsi
+LC_ALL=en_US.UTF-8 makensis -V2 -WX -INPUTCHARSET UTF8 "-DVERSION=$version" "-DBIN=$PWD/target/$target/release" "-DOUT=$out" "${@:2}" installer/padbar.nsi
 echo "$out"

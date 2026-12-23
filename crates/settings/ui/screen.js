@@ -165,27 +165,25 @@ export async function start(document, invoke) {
     invoke("start_daemon");
   });
 
-  function showSnapshot({ daemon_running: running, pad_connected: connected, buttons }) {
+  function showSnapshot({ daemon_running: running, pad_connected: connected, buttons, actions }) {
     const state = !running ? "stopped" : !applied.enabled ? "paused" : !connected ? "waiting" : "running";
     document.body.dataset.state = state;
     say("daemon-status", STATES[state].headline);
     say("pad-status", connected ? "パッド: つながっています" : "パッド: つながっていません");
     showStopped(running);
 
-    const held = buttons.includes(applied.hold);
-    const pressed = ACTIONS.filter((action) => buttons.includes(applied[action].button));
     const works = state === "running";
-    for (const action of ACTIONS) {
-      row(action).classList.toggle("matched", works && held && pressed.includes(action));
-    }
+    for (const action of ACTIONS) row(action).classList.toggle("matched", works && actions.includes(action));
 
     const names = buttons.map((button) => BUTTON_LABELS[button]).join(" ＋ ");
-    const labels = pressed.map((action) => ACTION_LABELS[action]).join("・");
+    const labels = actions.map((action) => ACTION_LABELS[action]).join("・");
+    const hold = BUTTON_LABELS[applied.hold];
+    const incomplete = ACTIONS.map((action) => applied[action].button).find((button) => buttons.includes(button));
     let text = names;
     if (!connected) text = "パッドをつなぐと、ここで試せます。";
     else if (!names) text = "パッドのボタンを押すと、ここに出ます。";
-    else if (labels && !held) text = `${names} だけでは動きません。${BUTTON_LABELS[applied.hold]} を押したまま押してください。`;
     else if (labels) text = `${names} → ${labels}${works ? "" : `（${STATES[state].reason}）`}`;
+    else if (incomplete) text = `${names}: 先に ${hold} を押し、そのまま ${BUTTON_LABELS[incomplete]} を押すと動きます。`;
     say("pressed", text);
   }
 
@@ -211,7 +209,7 @@ export async function start(document, invoke) {
   $("broken").hidden = !loaded.broken;
   showDraft();
 
-  const tick = async () => showSnapshot(await invoke("snapshot"));
+  const tick = async () => showSnapshot(await invoke("snapshot", { config: applied }));
   await tick();
   let busy = false;
   const timer = setInterval(async () => {

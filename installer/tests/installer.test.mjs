@@ -7,7 +7,7 @@ import { basename, join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const { WINE, WINEPREFIX, PADBAR_SETUP, PADBAR_FAKE_SCHTASKS } = process.env;
+const { WINE, WINEPREFIX, PADBAR_SETUP, PADBAR_OTHER_ACCOUNT_SETUP, PADBAR_FAKE_SCHTASKS } = process.env;
 const drive = join(WINEPREFIX, "drive_c");
 const app = join(drive, "Program Files/PadBar");
 const record = join(drive, "padbar-test");
@@ -17,8 +17,10 @@ const UNINSTALL_KEY = "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Unins
 
 const env = { ...process.env, APPDATA: "C:\\padbar-test", WINEDLLOVERRIDES: "schtasks.exe=n" };
 
-function wine(...args) {
-  const result = spawnSync(WINE, args, { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 40_000 });
+const wine = (...args) => wineWith({}, ...args);
+
+function wineWith(extra, ...args) {
+  const result = spawnSync(WINE, args, { env: { ...env, ...extra }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 40_000 });
   assert.equal(result.error, undefined);
   return result;
 }
@@ -38,6 +40,8 @@ const task = () => readFileSync(join(record, "task.xml"), "utf16le");
 const schtasks = () => readFileSync(join(record, "schtasks.log"), "utf8").trim().split(/\r?\n/);
 const element = (name) => [...task().matchAll(new RegExp(`<${name}>(.*?)</${name}>`, "g"))].map((match) => match[1]);
 
+let stoppedForOtherAccount;
+
 function stopEverything() {
   for (const name of ["padbar-daemon.exe", "PadBar.exe"]) wine("taskkill.exe", "/F", "/IM", name);
 }
@@ -48,6 +52,10 @@ before(async () => {
   rmSync(record, { recursive: true, force: true });
   rmSync(app, { recursive: true, force: true });
   mkdirSync(join(record, "PadBar"), { recursive: true });
+
+  assert.equal(wine(PADBAR_OTHER_ACCOUNT_SETUP, "/S").status, 1);
+  stoppedForOtherAccount = !existsSync(app) && !existsSync(join(record, "schtasks.log"));
+
   // 利用者と同じく画面ありで入れる。画面なし（/S）とは別のスレッドで動くので、更新のテストだけでは足りない。
   // 別の場所を指定されても、決めた場所に入れなければならない。
   spawn(WINE, [PADBAR_SETUP, "/D=C:\\padbar-test\\elsewhere"], { env, stdio: "ignore" });
@@ -57,6 +65,10 @@ before(async () => {
 });
 
 after(stopEverything);
+
+test("installer_stops_for_a_different_account", () => {
+  assert.ok(stoppedForOtherAccount, "何も入れず、登録もしない");
+});
 
 test("task_runs_fixed_path_with_highest_privilege", () => {
   assert.deepEqual(element("Command"), ['"C:\\Program Files\\PadBar\\padbar-daemon.exe"']);
@@ -95,6 +107,10 @@ test("installer_updates_while_running", async () => {
   assert.equal(statSync(screen).size, size);
   assert.ok(!running("PadBar.exe"));
   assert.equal(readFileSync(config, "utf8"), 'hold = "guide"\n');
+});
+
+test("installer_reports_when_the_daemon_does_not_start", () => {
+  assert.equal(wineWith({ PADBAR_FAKE_RUN_FAILS: "1" }, PADBAR_SETUP, "/S").status, 1);
 });
 
 test("installer_registers_and_removes_everything", async () => {

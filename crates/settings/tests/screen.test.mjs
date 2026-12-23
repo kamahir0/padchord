@@ -20,7 +20,7 @@ afterEach(() => running?.stop());
 async function open({ config = DEFAULTS, broken = false, snapshot = {} } = {}) {
   const { document, Event } = new JSDOM(html, { pretendToBeVisual: true }).window;
   const calls = [];
-  const state = { daemon_running: true, pad_connected: true, buttons: [], ...snapshot };
+  const state = { daemon_running: true, pad_connected: true, buttons: [], actions: [], ...snapshot };
   const invoke = async (command, args) => {
     calls.push([command, args]);
     if (command === "load") return { config: structuredClone(config), broken };
@@ -49,6 +49,7 @@ async function open({ config = DEFAULTS, broken = false, snapshot = {} } = {}) {
       await running.saved();
     },
     saves: () => calls.filter(([command]) => command === "save").map(([, args]) => args.config),
+    last: (command) => calls.findLast(([name]) => name === command)[1],
     called: (command) => calls.some(([name]) => name === command),
     settle: () => new Promise((resolve) => setTimeout(resolve, 120)),
   };
@@ -60,7 +61,7 @@ test("screen_shows_pressed_buttons_and_matched_action", async () => {
   await screen.settle();
   assert.equal(screen.$("pressed").textContent, "−（BACK）");
   assert.equal(screen.document.querySelector(".matched"), null);
-  screen.state.buttons = ["rb", "back"];
+  Object.assign(screen.state, { buttons: ["rb", "back"], actions: ["record"] });
   await screen.settle();
   assert.match(screen.$("pressed").textContent, /RB ＋ −（BACK） → 録画の開始 \/ 停止/);
   assert.equal(screen.document.querySelector(".matched").dataset.action, "record");
@@ -121,29 +122,28 @@ test("pausing_works_even_while_buttons_conflict", async () => {
 });
 
 test("screen_never_claims_to_work_when_it_does_not", async () => {
-  const screen = await open({ snapshot: { buttons: ["back", "lb"] } });
+  const screen = await open({ snapshot: { buttons: ["back", "lb"], actions: ["screenshot"] } });
   assert.match(screen.$("pressed").textContent, /→ スクショ$/);
   screen.state.daemon_running = false;
   await screen.settle();
   assert.match(screen.$("pressed").textContent, /→ スクショ（PadBar が止まっているので動きません）/);
   assert.equal(screen.document.querySelector(".matched"), null);
-  Object.assign(screen.state, { daemon_running: true, pad_connected: false, buttons: [] });
+  Object.assign(screen.state, { daemon_running: true, pad_connected: false, buttons: [], actions: [] });
   await screen.settle();
   assert.equal(screen.$("daemon-status").textContent, "パッドを待っています");
 });
 
 test("pressing_only_the_action_button_tells_what_is_missing", async () => {
   const screen = await open({ snapshot: { buttons: ["lb"] } });
-  assert.match(screen.$("pressed").textContent, /LB だけでは動きません。−（BACK） を押したまま/);
+  assert.match(screen.$("pressed").textContent, /LB: 先に −（BACK） を押し、そのまま LB を押すと動きます。/);
 });
 
-test("unsaved_conflict_does_not_change_the_highlight", async () => {
+test("unsaved_conflict_is_not_tried_out", async () => {
   const screen = await open();
   await screen.choose("replay-button", "lb");
-  screen.state.buttons = ["back", "lb"];
   await screen.settle();
-  assert.equal(screen.document.querySelectorAll(".matched").length, 1);
-  assert.equal(screen.document.querySelector(".matched").dataset.action, "screenshot");
+  // 「押してみる」は、常駐が従っている保存済みの内容で判定する。
+  assert.deepEqual(screen.last("snapshot").config, DEFAULTS);
 });
 
 test("action_can_be_left_unused", async () => {
