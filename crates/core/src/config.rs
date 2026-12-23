@@ -2,22 +2,10 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Button;
+use crate::{Button, Chord};
 
 /// これより大きいファイルは設定とみなさない。
 pub const MAX_CONFIG_BYTES: u64 = 64 * 1024;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Action {
-    Screenshot,
-    Record,
-    Replay,
-}
-
-impl Action {
-    pub const ALL: [Action; 3] = [Action::Screenshot, Action::Record, Action::Replay];
-}
 
 /// 「押しながら」に使うボタン。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,74 +24,36 @@ impl Hold {
     }
 }
 
-/// 送るキー。
-///
-/// 設定ファイルは通常権限で書き換えられるが、送るのは管理者権限の常駐である。
-/// 任意のキーを選べるようにすると、管理者の画面に好きな入力を流し込む抜け道になる。
-// 経緯: add-pad-capture / テスト: only_listed_shortcuts_are_accepted
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub enum Shortcut {
-    /// Game Bar の既定のキー。
-    #[default]
-    Standard,
-    /// Ctrl+Shift+F1〜F12。
-    CtrlShiftF(u8),
-}
-
-impl TryFrom<String> for Shortcut {
-    type Error = &'static str;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        if text == "standard" {
-            return Ok(Shortcut::Standard);
-        }
-        (1..=12)
-            .map(Shortcut::CtrlShiftF)
-            .find(|&shortcut| String::from(shortcut) == text)
-            .ok_or("unknown shortcut")
-    }
-}
-
-impl From<Shortcut> for String {
-    fn from(shortcut: Shortcut) -> Self {
-        match shortcut {
-            Shortcut::Standard => "standard".into(),
-            Shortcut::CtrlShiftF(number) => format!("ctrl+shift+f{number}"),
-        }
-    }
-}
-
+/// ボタンと、押したときに送るキー。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Binding {
-    /// なければ、この動作は使わない。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub button: Option<Button>,
-    #[serde(default)]
-    pub shortcut: Shortcut,
+    pub button: Button,
+    pub keys: Chord,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub enabled: bool,
     pub hold: Hold,
-    pub screenshot: Binding,
-    pub record: Binding,
-    pub replay: Binding,
+    pub bindings: Vec<Binding>,
 }
+
+/// 初期設定。Game Bar が最初から受け付ける、スクショ・録画の開始/停止・直前30秒の保存のキー。
+const DEFAULT_BINDINGS: [(Button, &str); 3] =
+    [(Button::Lb, "win+alt+printscreen"), (Button::Rb, "win+alt+r"), (Button::Rt, "win+alt+g")];
 
 impl Default for Config {
     fn default() -> Self {
-        let bind = |button| Binding { button: Some(button), shortcut: Shortcut::Standard };
-        Config {
-            enabled: true,
-            hold: Hold::Back,
-            screenshot: bind(Button::Lb),
-            record: bind(Button::Rb),
-            replay: bind(Button::Rt),
-        }
+        let bindings = DEFAULT_BINDINGS
+            .iter()
+            .map(|&(button, keys)| Binding {
+                button,
+                keys: Chord::parse(keys).expect("初期設定のキーは正しい"),
+            })
+            .collect();
+        Config { enabled: true, hold: Hold::Back, bindings }
     }
 }
 
@@ -116,9 +66,8 @@ impl Default for Config {
 pub enum ConfigError {
     TooLarge,
     Malformed,
-    ReservedButton(Action),
-    DuplicateButton(Action, Action),
-    DuplicateShortcut(Action, Action),
+    ReservedButton(Button),
+    DuplicateButton(Button),
 }
 
 impl fmt::Display for ConfigError {
@@ -126,9 +75,8 @@ impl fmt::Display for ConfigError {
         match self {
             ConfigError::TooLarge => write!(f, "too large"),
             ConfigError::Malformed => write!(f, "malformed"),
-            ConfigError::ReservedButton(action) => write!(f, "{action:?} uses the hold button"),
-            ConfigError::DuplicateButton(a, b) => write!(f, "{a:?} and {b:?} share a button"),
-            ConfigError::DuplicateShortcut(a, b) => write!(f, "{a:?} and {b:?} share a shortcut"),
+            ConfigError::ReservedButton(button) => write!(f, "{button:?} is a hold button"),
+            ConfigError::DuplicateButton(button) => write!(f, "{button:?} is used twice"),
         }
     }
 }
@@ -149,29 +97,14 @@ impl Config {
         toml::to_string(self).expect("設定は常に TOML で表せる")
     }
 
-    pub fn binding(&self, action: Action) -> Binding {
-        match action {
-            Action::Screenshot => self.screenshot,
-            Action::Record => self.record,
-            Action::Replay => self.replay,
-        }
-    }
-
     pub fn validate(&self) -> Result<(), ConfigError> {
-        for (index, &action) in Action::ALL.iter().enumerate() {
-            let binding = self.binding(action);
+        for (index, &Binding { button, .. }) in self.bindings.iter().enumerate() {
             // もう片方の「押しながら」も使わせない。切り替えたときに割り当てが壊れるため。
-            if matches!(binding.button, Some(Button::Back | Button::Guide)) {
-                return Err(ConfigError::ReservedButton(action));
+            if matches!(button, Button::Back | Button::Guide) {
+                return Err(ConfigError::ReservedButton(button));
             }
-            for &other in &Action::ALL[..index] {
-                let previous = self.binding(other);
-                if binding.button.is_some() && binding.button == previous.button {
-                    return Err(ConfigError::DuplicateButton(other, action));
-                }
-                if binding.shortcut != Shortcut::Standard && binding.shortcut == previous.shortcut {
-                    return Err(ConfigError::DuplicateShortcut(other, action));
-                }
+            if self.bindings[..index].iter().any(|other| other.button == button) {
+                return Err(ConfigError::DuplicateButton(button));
             }
         }
         Ok(())

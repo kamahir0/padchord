@@ -107,6 +107,30 @@ test("作業中でも、確定した仕様の不足は止める", () => {
   onlyProblem(/openspec\/specs\/pad\/spec\.md: .*fires_once がない/);
 });
 
+test("作業中の変更で外す仕様や書き換える仕様には、古いテストを求めない", () => {
+  write("openspec/changes/quiet/proposal.md", PROPOSAL);
+  write("tests/a.rs", "fn renamed() {}\n");
+  write("src/a.rs", "");
+  write("openspec/changes/quiet/specs/pad/spec.md", "## REMOVED Requirements\n\n### Requirement: 反応\n");
+  assert.deepEqual(checkTree(root).problems, []);
+  write("openspec/changes/quiet/specs/pad/spec.md", `## MODIFIED Requirements\n\n${spec("- **検証**: 自動 renamed")}`);
+  assert.deepEqual(checkTree(root).problems, []);
+  // 別の仕様にある同じ名前の要件は、外したことにならない。
+  write("openspec/changes/quiet/specs/other/spec.md", "## REMOVED Requirements\n\n### Requirement: 反応\n");
+  rmSync(join(root, "openspec/changes/quiet/specs/pad"), { recursive: true });
+  onlyProblem(/openspec\/specs\/pad\/spec\.md: .*fires_once がない/);
+});
+
+test("外す仕様の後ろに書いた、足す仕様も見る", () => {
+  write("openspec/changes/quiet/proposal.md", PROPOSAL);
+  const added = spec("- **検証**: 自動 later").replace("反応\n", "静か\n");
+  write(
+    "openspec/changes/quiet/specs/pad/spec.md",
+    `## REMOVED Requirements\n\n### Requirement: 反応\n\n## ADDED Requirements\n\n${added}`,
+  );
+  assert.match(checkTree(root).pending.join("\n"), /later がない/);
+});
+
 test("コメントの経緯が実在しない", () => {
   write("src/a.rs", "// 経緯: gone / テスト: fires_once\n");
   onlyProblem(/src\/a\.rs:1: 変更記録 gone がない/);

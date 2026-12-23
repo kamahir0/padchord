@@ -45,9 +45,9 @@ pub fn run() {
             }
         }
 
-        for action in pads.poll(settings.current(), now, |slot| xinput.read(slot)) {
-            let sent = keyboard::play(&key_steps(action, settings.current().binding(action).shortcut));
-            log.write(&format!("{action:?} {}", if sent { "送信" } else { "送信失敗" }));
+        for binding in pads.poll(settings.current(), now, |slot| xinput.read(slot)) {
+            let sent = keyboard::play(&key_steps(binding.keys));
+            log.write(&format!("{:?} {}", binding.button, if sent { "送信" } else { "送信失敗" }));
         }
 
         if connected != pads.is_connected() {

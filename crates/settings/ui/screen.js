@@ -1,6 +1,21 @@
-const ACTIONS = ["screenshot", "record", "replay"];
-const ACTION_LABELS = { screenshot: "スクショ", record: "録画の開始 / 停止", replay: "直前30秒を保存" };
-const STANDARD_KEYS = { screenshot: "Win + Alt + PrtScn", record: "Win + Alt + R", replay: "Win + Alt + G" };
+/** Game Bar が最初から受け付けるキー。 */
+const GAME_BAR_KEYS = {
+  "win+alt+printscreen": "スクショ",
+  "win+alt+r": "録画の開始 / 停止",
+  "win+alt+g": "直前30秒を保存",
+  "win+alt+m": "録画中のマイクのオン / オフ",
+  "win+g": "Game Bar を開く",
+};
+const REPLAY_KEYS = "win+alt+g";
+const KEY_LABELS = {
+  win: "Win", ctrl: "Ctrl", alt: "Alt", shift: "Shift",
+  printscreen: "PrtScn", scrolllock: "ScrollLock", pause: "Pause",
+  insert: "Insert", delete: "Delete", home: "Home", end: "End", pageup: "PageUp", pagedown: "PageDown",
+  up: "↑", down: "↓", left: "←", right: "→",
+  space: "Space", tab: "Tab", enter: "Enter", escape: "Esc", backspace: "BackSpace",
+  numpad_multiply: "テンキー *", numpad_add: "テンキー +", numpad_subtract: "テンキー -",
+  numpad_decimal: "テンキー .", numpad_divide: "テンキー /",
+};
 const BUTTON_LABELS = {
   lb: "LB", rb: "RB", lt: "LT", rt: "RT",
   a: "A", b: "B", x: "X", y: "Y",
@@ -12,10 +27,13 @@ const HOLD_ONLY = ["back", "guide"];
 const DEFAULTS = {
   enabled: true,
   hold: "back",
-  screenshot: { button: "lb", shortcut: "standard" },
-  record: { button: "rb", shortcut: "standard" },
-  replay: { button: "rt", shortcut: "standard" },
+  bindings: [
+    { button: "lb", keys: "win+alt+printscreen" },
+    { button: "rb", keys: "win+alt+r" },
+    { button: "rt", keys: "win+alt+g" },
+  ],
 };
+const ASSIGNABLE = Object.keys(BUTTON_LABELS).filter((button) => !HOLD_ONLY.includes(button));
 const POLL_MS = 50;
 const START_TIMEOUT_MS = 6000;
 const STOPPED_TEXT = "PadBar が止まっているので、パッドを操作しても反応しません。";
@@ -29,18 +47,24 @@ const STATES = {
 };
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const shortcutLabel = (value) => value.replace("ctrl+shift+f", "Ctrl + Shift + F");
 
 /** 画面を動かす。`invoke` は Rust 側のコマンドを呼ぶ関数で、テストでは差し替える。 */
 export async function start(document, invoke) {
   const $ = (id) => document.getElementById(id);
-  const row = (action) => document.querySelector(`[data-action="${action}"]`);
-  /** 画面で選んでいる内容。重なりがあれば、まだ保存されていない。 */
+  const rows = () => [...$("bindings").children];
+  /** 画面で選んでいる内容。ボタンの重なりや、キーが未登録（null）の行があれば、まだ保存されていない。 */
   let draft = structuredClone(DEFAULTS);
   /** 保存済みで、常駐が従っている内容。 */
   let applied = draft;
-  /** 「初期設定に戻す」を取り消したときに戻る内容。 */
+  /** 「取り消す」で戻る内容と、戻した後にフォーカスを置く場所。 */
   let undo = null;
+  /** 2つの行で使っていて、保存できないボタン。 */
+  let conflict = null;
+  /** キーを登録している行と、送れないキーを押したか。 */
+  let recording = null;
+  let unusable = false;
+  /** 登録をやめるために押したので、続く click では始め直さない。 */
+  let stoppedByPress = false;
   let startRequestedAt = null;
   let saving = Promise.resolve();
 
@@ -49,6 +73,12 @@ export async function start(document, invoke) {
     if ($(id).textContent !== text) $(id).textContent = text;
   };
   const defaults = () => ({ ...structuredClone(DEFAULTS), enabled: draft.enabled });
+  const registered = () => ({ ...draft, bindings: draft.bindings.filter(({ keys }) => keys) });
+  const unusedButton = () =>
+    ASSIGNABLE.find((button) => !draft.bindings.some((binding) => binding.button === button));
+  const keyLabel = (name) =>
+    KEY_LABELS[name] ?? symbols[name] ?? name.replace("numpad", "テンキー ").replace(/^[a-z](\d*)$/, (key) => key.toUpperCase());
+  const chordLabel = (keys) => keys.split("+").map(keyLabel).join(" + ");
 
   const option = (value, label) => {
     const element = document.createElement("option");
@@ -56,53 +86,74 @@ export async function start(document, invoke) {
     element.textContent = label;
     return element;
   };
-  for (const action of ACTIONS) {
-    $(`${action}-button`).append(
-      ...Object.entries(BUTTON_LABELS)
-        .filter(([value]) => !HOLD_ONLY.includes(value))
-        .map(([value, label]) => option(value, label)),
-      option("", "使わない"),
-    );
-    $(`${action}-shortcut`).append(
-      option("standard", `標準（${STANDARD_KEYS[action]}）`),
-      ...Array.from({ length: 12 }, (_, i) => `ctrl+shift+f${i + 1}`).map((v) => option(v, shortcutLabel(v))),
-    );
+  function addRow() {
+    const row = $("binding").content.firstElementChild.cloneNode(true);
+    const index = $("bindings").childElementCount;
+    const part = (name) => row.querySelector(name);
+    part(".button").append(...ASSIGNABLE.map((button) => option(button, BUTTON_LABELS[button])));
+    part(".button").addEventListener("change", (event) => {
+      const binding = draft.bindings[index];
+      binding.button = event.target.value;
+      if (binding.keys) change();
+      else showDraft();
+    });
+    part(".keys").addEventListener("click", (event) => {
+      const stopped = stoppedByPress && event.detail > 0;
+      stoppedByPress = false;
+      if (!stopped) record(draft.bindings[index]);
+    });
+    part(".remove").addEventListener("click", () => remove(index));
+    part(".link").addEventListener("click", () => invoke("open_capture_settings"));
+    $("bindings").append(row);
+  }
+
+  function showBinding(row, binding) {
+    const { button, keys } = binding;
+    const name = BUTTON_LABELS[button];
+    const waiting = binding === recording;
+    const text = waiting ? "キーを押してください…" : keys ? chordLabel(keys) : "キーを登録";
+    const keysButton = row.querySelector(".keys");
+    row.querySelector(".button").value = button;
+    row.querySelector(".chord").textContent = text;
+    row.querySelector(".change").hidden = waiting || !keys;
+    keysButton.classList.toggle("waiting", waiting);
+    keysButton.setAttribute("aria-label", waiting || !keys ? `${name} で送るキー: ${text}` : `${name} で送るキー: ${text}。変更する`);
+    row.querySelector(".remove").setAttribute("aria-label", `${name} の割り当てを削除`);
+    row.querySelector(".replay").hidden = waiting || keys !== REPLAY_KEYS;
+    const meaning = row.querySelector(".meaning");
+    const known = GAME_BAR_KEYS[keys];
+    let explanation = "Game Bar の「ショートカット」に同じキーを登録すると使えます。";
+    if (waiting) explanation = "キーボードで、送りたいキーを押してください。Esc を押すとやめます。";
+    else if (!keys) explanation = "キーを登録するまで、このボタンは動きません。";
+    else if (known) explanation = `${known}（Game Bar の初期設定）`;
+    if (meaning.textContent !== explanation) meaning.textContent = explanation;
+
+    const overlaps = keys !== null && button === conflict;
+    if (overlaps) row.querySelector(".button").setAttribute("aria-invalid", "true");
+    else row.querySelector(".button").removeAttribute("aria-invalid");
+    const problem = row.querySelector(".problem");
+    let trouble = overlaps ? `${name} を2つの行で使っています。どちらかを変えてください。` : "";
+    if (waiting && unusable) trouble = "そのキーは使えません。別のキーを押してください。";
+    if (problem.textContent !== trouble) problem.textContent = trouble;
+    problem.hidden = !trouble;
   }
 
   function showDraft() {
     $("enabled").checked = draft.enabled;
     $("hold").value = draft.hold;
     $("guide-note").hidden = draft.hold !== "guide";
-    say("how", `${BUTTON_LABELS[draft.hold]} を押したまま、次のボタンを押すと動きます。`);
-    for (const action of ACTIONS) {
-      $(`${action}-button`).value = draft[action].button ?? "";
-      $(`${action}-shortcut`).value = draft[action].shortcut;
-    }
-    $("reset").textContent = undo ? "取り消す" : "初期設定に戻す";
-    $("reset").disabled = !undo && $("broken").hidden && same(draft, defaults());
-  }
-
-  function showProblem(error) {
-    for (const action of ACTIONS) {
-      $(`${action}-problem`).hidden = true;
-      for (const part of ["button", "shortcut"]) $(`${action}-${part}`).removeAttribute("aria-invalid");
-    }
-    if (!error) return;
-    const part = { duplicateButton: "button", duplicateShortcut: "shortcut" }[error.kind];
-    if (!part) return;
-    const [first, second] = error.actions;
-    for (const [action, other] of [[first, second], [second, first]]) {
-      const value = draft[action][part];
-      const name = part === "button" ? BUTTON_LABELS[value] : shortcutLabel(value);
-      const problem = $(`${action}-problem`);
-      problem.textContent = `${name} は「${ACTION_LABELS[other]}」と重なっています。どちらかを変えてください。`;
-      problem.hidden = false;
-      $(`${action}-${part}`).setAttribute("aria-invalid", "true");
-    }
+    say("how", `${BUTTON_LABELS[draft.hold]} を押したまま、下のボタンを押すと、右のキーを送ります。`);
+    while (rows().length > draft.bindings.length) rows().at(-1).remove();
+    while (rows().length < draft.bindings.length) addRow();
+    draft.bindings.forEach((binding, index) => showBinding(rows()[index], binding));
+    $("empty").hidden = draft.bindings.length > 0;
+    $("add").disabled = !unusedButton();
+    $("undo").hidden = !undo;
+    $("reset").disabled = $("broken").hidden && same(draft, defaults());
   }
 
   // 続けて変えても順番どおりに書く。最後に選んだものが必ず残る。
-  function save(choose = () => draft) {
+  function save(choose = registered, message = "保存しました") {
     saving = saving.then(async () => {
       const config = structuredClone(choose());
       try {
@@ -110,13 +161,13 @@ export async function start(document, invoke) {
         applied = config;
         $("broken").hidden = true;
         // 重なりが残っている間は、オン/オフだけを保存しても案内を消さない。
-        if (!same(applied, draft)) return;
-        showProblem(null);
-        $("saved").textContent = "保存しました";
+        if (!same(applied, registered())) return;
+        conflict = null;
+        $("saved").textContent = message;
         $("saved").classList.remove("failed");
       } catch (error) {
-        showProblem(error);
-        $("saved").textContent = error?.actions
+        conflict = error?.kind === "duplicateButton" ? error.button : null;
+        $("saved").textContent = conflict
           ? "重なりを直すと保存されます"
           : "保存できませんでした。もう一度変えてみてください。";
         $("saved").classList.add("failed");
@@ -126,11 +177,52 @@ export async function start(document, invoke) {
     return saving;
   }
 
-  function change(update) {
+  function change(update = () => {}) {
     undo = null;
     update();
     showDraft();
     return save();
+  }
+
+  /** 消したり戻したりした直後だけ、元に戻せるようにする。 */
+  function replace(next, message, focusAfterUndo) {
+    undo = { draft, focus: focusAfterUndo };
+    draft = next;
+    showDraft();
+    return save(registered, message);
+  }
+
+  function remove(index) {
+    const { button, keys } = draft.bindings[index];
+    const bindings = draft.bindings.filter((_, other) => other !== index);
+    if (keys) {
+      replace({ ...draft, bindings }, `${BUTTON_LABELS[button]} を削除しました`, () => rows()[index]?.querySelector(".remove"));
+    } else {
+      draft.bindings = bindings;
+      showDraft();
+    }
+    (rows()[Math.min(index, rows().length - 1)]?.querySelector(".remove") ?? $("add")).focus();
+  }
+
+  /** 次に押されたキーを、その行で送るキーにする。 */
+  async function record(binding) {
+    if (recording) return;
+    recording = binding;
+    let result;
+    do {
+      showDraft();
+      result = await invoke("record_keys").catch(() => ({ kind: "cancelled" }));
+      unusable = result.kind === "unsupported";
+    } while (unusable);
+    recording = null;
+    // 待っている間に、行を消した、または初期設定に戻したときは、押されたキーを使わない。
+    const kept = draft.bindings.includes(binding);
+    if (kept && result.kind === "chord") return change(() => (binding.keys = result.keys));
+    if (kept && !conflict) {
+      $("saved").textContent = "キーの登録をやめました";
+      $("saved").classList.remove("failed");
+    }
+    showDraft();
   }
 
   // ボタンの重なりを直している途中でも、止める操作は必ず効かせる。
@@ -140,22 +232,34 @@ export async function start(document, invoke) {
     save(() => ({ ...applied, enabled: draft.enabled }));
   });
   $("hold").addEventListener("change", (event) => change(() => (draft.hold = event.target.value)));
-  for (const action of ACTIONS) {
-    $(`${action}-button`).addEventListener("change", (event) =>
-      change(() => (draft[action].button = event.target.value || null)),
-    );
-    $(`${action}-shortcut`).addEventListener("change", (event) =>
-      change(() => (draft[action].shortcut = event.target.value)),
-    );
-  }
-  $("reset").addEventListener("click", () => {
-    const next = undo ? { ...undo, enabled: draft.enabled } : defaults();
-    undo = undo || same(next, draft) ? null : draft;
-    draft = next;
-    showDraft();
-    save();
+  $("add").addEventListener("click", () => {
+    const binding = { button: unusedButton(), keys: null };
+    undo = null;
+    draft.bindings.push(binding);
+    record(binding);
+    rows().at(-1).querySelector(".keys").focus();
   });
-  $("open-capture-settings").addEventListener("click", () => invoke("open_capture_settings"));
+  // 登録中はキーボードが使えないので、マウスで画面のどこかを押せばやめられるようにする。
+  document.addEventListener(
+    "pointerdown",
+    ({ target }) => {
+      stoppedByPress = recording !== null && target.closest(".keys.waiting") !== null;
+      if (recording) invoke("cancel_recording");
+    },
+    true,
+  );
+  $("reset").addEventListener("click", () => {
+    replace(defaults(), "初期設定に戻しました", () => $("reset"));
+    $("undo").focus();
+  });
+  $("undo").addEventListener("click", () => {
+    const { draft: previous, focus } = undo;
+    draft = { ...previous, enabled: draft.enabled };
+    undo = null;
+    showDraft();
+    save(registered, "取り消しました");
+    focus()?.focus();
+  });
   // disabled にするとフォーカスが外れ、キーボードではやり直しにくくなる。
   $("start").addEventListener("click", () => {
     if (startRequestedAt !== null) return;
@@ -165,7 +269,7 @@ export async function start(document, invoke) {
     invoke("start_daemon");
   });
 
-  function showSnapshot({ daemon_running: running, pad_connected: connected, buttons, actions }) {
+  function showSnapshot({ daemon_running: running, pad_connected: connected, buttons, fired }) {
     const state = !running ? "stopped" : !applied.enabled ? "paused" : !connected ? "waiting" : "running";
     document.body.dataset.state = state;
     say("daemon-status", STATES[state].headline);
@@ -173,16 +277,21 @@ export async function start(document, invoke) {
     showStopped(running);
 
     const works = state === "running";
-    for (const action of ACTIONS) row(action).classList.toggle("matched", works && actions.includes(action));
+    const sent = applied.bindings.filter(({ button }) => fired.includes(button));
+    draft.bindings.forEach((binding, index) =>
+      rows()[index].classList.toggle("matched", works && sent.some((other) => same(other, binding))),
+    );
 
     const names = buttons.map((button) => BUTTON_LABELS[button]).join(" ＋ ");
-    const labels = actions.map((action) => ACTION_LABELS[action]).join("・");
+    const labels = sent
+      .map(({ keys }) => chordLabel(keys) + (GAME_BAR_KEYS[keys] ? `（${GAME_BAR_KEYS[keys]}）` : ""))
+      .join("・");
     const hold = BUTTON_LABELS[applied.hold];
-    const incomplete = ACTIONS.map((action) => applied[action].button).find((button) => buttons.includes(button));
+    const incomplete = applied.bindings.find(({ button }) => buttons.includes(button))?.button;
     let text = names;
     if (!connected) text = "パッドをつなぐと、ここで試せます。";
     else if (!names) text = "パッドのボタンを押すと、ここに出ます。";
-    else if (labels) text = `${names} → ${labels}${works ? "" : `（${STATES[state].reason}）`}`;
+    else if (labels) text = `${names} → ${labels}${works ? "" : `。${STATES[state].reason}`}`;
     else if (incomplete) text = `${names}: 先に ${hold} を押し、そのまま ${BUTTON_LABELS[incomplete]} を押すと動きます。`;
     say("pressed", text);
   }
@@ -202,9 +311,8 @@ export async function start(document, invoke) {
     $("stopped").hidden = running;
   }
 
-  const loaded = await invoke("load");
+  const [loaded, symbols] = await Promise.all([invoke("load"), invoke("symbols")]);
   draft = loaded.config;
-  for (const action of ACTIONS) draft[action].button ??= null;
   applied = structuredClone(draft);
   $("broken").hidden = !loaded.broken;
   showDraft();

@@ -54,6 +54,8 @@
 | 0.1.0 の設定ファイルは引き継がない。読めないものとして扱い、初期設定を表示する。まだ配っていないため | `crates/core/src/config.rs` |
 | 登録できないキー: 修飾キーだけ、CapsLock や変換などの状態を切り替えるキー、音量や再生のキー | `crates/core/src/keys.rs` の `name` |
 | `Esc` だけを押すと、登録をやめる。`Esc` 単体は登録できない | `crates/core/src/recorder.rs` |
+| 登録をやめても、「追加」で作った行は残す。先にボタンを選び直したいときに、行ごと消えないようにする。キーが決まるまでは保存しない | `crates/settings/ui/screen.js` の `record` |
+| 15秒なにも押されなければ、登録をやめる | `crates/settings/src/system.rs` の `record_keys` |
 | 同じキーを2つのボタンに割り当ててもよい | `Config::validate` |
 | `Win+L` と `Ctrl+Alt+Del` は Windows が先に受け取るので、登録も送信もできない | 変えられない |
 

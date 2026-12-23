@@ -28,7 +28,7 @@
     </p>
 
     <main>
-      <div class="row hold">
+      <div class="hold">
         <label for="hold">押したままにするボタン</label>
         <select id="hold">
           <option value="back">−（BACK）</option>
@@ -40,27 +40,13 @@
         <p class="note" id="how"></p>
       </div>
 
-      <ul id="actions">
-        <li class="row" data-action="screenshot">
-          <label for="screenshot-button">スクショ</label>
-          <select id="screenshot-button"></select>
-          <p class="problem" id="screenshot-problem" hidden></p>
-        </li>
-        <li class="row" data-action="record">
-          <label for="record-button">録画の開始 / 停止</label>
-          <select id="record-button"></select>
-          <p class="problem" id="record-problem" hidden></p>
-        </li>
-        <li class="row" data-action="replay">
-          <label for="replay-button">直前30秒を保存</label>
-          <select id="replay-button"></select>
-          <p class="problem" id="replay-problem" hidden></p>
-          <p class="note" id="replay-note">
-            Windows のバックグラウンド録画（ゲーム中の映像を常に録っておく設定）がオンのときだけ保存されます。
-            <button type="button" class="link" id="open-capture-settings">Windows の設定を開く</button>
-          </p>
-        </li>
-      </ul>
+      <div class="columns" aria-hidden="true">
+        <span>押すボタン</span>
+        <span>送るキー</span>
+      </div>
+      <ul id="bindings"></ul>
+      <p id="empty" class="note" hidden>割り当てがありません。「追加」を押すと登録できます。</p>
+      <button type="button" id="add">追加</button>
 
       <section class="tryout" aria-labelledby="tryout-title">
         <h2 id="tryout-title">押してみる</h2>
@@ -71,17 +57,29 @@
       <details>
         <summary>特定のゲームで効かないとき</summary>
         <p class="note">
-          Windows キーを受け付けないゲームでは、送るキーを変えると効くことがあります。Game Bar（Win + G）の設定の「ショートカット」にも、同じキーを登録してください。
+          Windows キーを受け付けないゲームでは、別のキーにすると効くことがあります。Game Bar（Win + G）の設定の「ショートカット」に Ctrl + Shift + F9 などを登録してから、上の「送るキー」にも同じキーを登録してください。
         </p>
-        <div class="row"><label for="screenshot-shortcut">スクショ</label><select id="screenshot-shortcut"></select></div>
-        <div class="row"><label for="record-shortcut">録画の開始 / 停止</label><select id="record-shortcut"></select></div>
-        <div class="row"><label for="replay-shortcut">直前30秒を保存</label><select id="replay-shortcut"></select></div>
       </details>
     </main>
 
     <footer>
       <p id="saved" role="status"></p>
+      <button type="button" id="undo" hidden>取り消す</button>
       <button type="button" id="reset">初期設定に戻す</button>
     </footer>
+
+    <template id="binding">
+      <li class="binding">
+        <select class="button" aria-label="押すボタン"></select>
+        <button type="button" class="keys"><span class="chord"></span><span class="change" aria-hidden="true">変更</span></button>
+        <button type="button" class="remove">削除</button>
+        <p class="meaning" aria-live="polite"></p>
+        <p class="problem" role="alert" hidden></p>
+        <p class="note replay" hidden>
+          Windows のバックグラウンド録画（ゲーム中の映像を常に録っておく設定）がオンのときだけ保存されます。
+          <button type="button" class="link">Windows の設定を開く</button>
+        </p>
+      </li>
+    </template>
   </body>
 </html>

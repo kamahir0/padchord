@@ -1,25 +1,29 @@
-use padbar_core::{Action, Button, Config, ConfigError, MAX_CONFIG_BYTES, Shortcut};
+use padbar_core::{Binding, Button, Chord, Config, ConfigError, MAX_CONFIG_BYTES};
 
-fn with_shortcut(shortcut: &str) -> Result<Config, ConfigError> {
-    Config::parse(&Config::default().to_toml().replacen("standard", shortcut, 1))
+fn with_keys(keys: &str) -> Result<Config, ConfigError> {
+    Config::parse(&Config::default().to_toml().replacen("win+alt+printscreen", keys, 1))
 }
 
 #[test]
 fn saved_settings_are_read_back() {
     let mut config = Config::default();
-    config.record.button = Some(Button::Y);
-    config.record.shortcut = Shortcut::CtrlShiftF(12);
-    config.replay.button = None;
+    config.bindings[1].button = Button::Y;
+    config.bindings.remove(2);
+    config.bindings.push(Binding { button: Button::X, keys: Chord::parse("ctrl+shift+f12").unwrap() });
     assert_eq!(Config::parse(&config.to_toml()), Ok(config));
 }
 
 #[test]
-fn only_listed_shortcuts_are_accepted() {
-    assert_eq!(with_shortcut("ctrl+shift+f12").unwrap().screenshot.shortcut, Shortcut::CtrlShiftF(12));
-    for rejected in ["win+r", "ctrl+shift+a", "ctrl+shift+f0", "ctrl+shift+f13", "ctrl+shift+f012", "f1", ""]
-    {
-        assert_eq!(with_shortcut(rejected), Err(ConfigError::Malformed), "{rejected}");
+fn only_single_chords_are_accepted() {
+    for accepted in ["f12", "ctrl+shift+a", "win+ctrl+alt+shift+oem_3", "alt+f9"] {
+        let keys = with_keys(accepted).unwrap().bindings[0].keys;
+        assert_eq!(String::from(keys), accepted);
     }
+    for rejected in ["", "win", "win+", "a+b", "ctrl+ctrl+a", "abc", "ctrl+a, ctrl+b", "f25", "capslock"] {
+        assert_eq!(with_keys(rejected), Err(ConfigError::Malformed), "{rejected}");
+    }
+    let listed = Config::default().to_toml().replace("\"win+alt+r\"", "[\"win+r\", \"enter\"]");
+    assert_eq!(Config::parse(&listed), Err(ConfigError::Malformed));
 }
 
 #[test]
@@ -41,33 +45,23 @@ fn oversized_settings_are_rejected() {
 #[test]
 fn duplicate_buttons_are_rejected() {
     let mut config = Config::default();
-    config.replay.button = config.screenshot.button;
-    let expected = Err(ConfigError::DuplicateButton(Action::Screenshot, Action::Replay));
+    config.bindings[2].button = config.bindings[0].button;
+    let expected = Err(ConfigError::DuplicateButton(Button::Lb));
     assert_eq!(config.validate(), expected);
     assert_eq!(Config::parse(&config.to_toml()).map(|_| ()), expected);
 }
 
 #[test]
-fn unused_actions_do_not_conflict() {
-    let mut config = Config::default();
-    config.screenshot.button = None;
-    config.replay.button = None;
-    assert_eq!(config.validate(), Ok(()));
-}
-
-#[test]
-fn duplicate_custom_shortcuts_are_rejected() {
-    let mut config = Config::default();
-    config.screenshot.shortcut = Shortcut::CtrlShiftF(9);
-    config.record.shortcut = Shortcut::CtrlShiftF(9);
-    assert_eq!(config.validate(), Err(ConfigError::DuplicateShortcut(Action::Screenshot, Action::Record)));
+fn every_binding_can_be_removed() {
+    let config = Config { bindings: Vec::new(), ..Config::default() };
+    assert_eq!(Config::parse(&config.to_toml()), Ok(config));
 }
 
 #[test]
 fn hold_buttons_cannot_be_action_buttons() {
     for button in [Button::Back, Button::Guide] {
         let mut config = Config::default();
-        config.record.button = Some(button);
-        assert_eq!(config.validate(), Err(ConfigError::ReservedButton(Action::Record)));
+        config.bindings[1].button = button;
+        assert_eq!(config.validate(), Err(ConfigError::ReservedButton(button)));
     }
 }

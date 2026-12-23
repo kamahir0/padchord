@@ -1,7 +1,7 @@
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
-use padbar_core::{Action, Config, ConfigError};
+use padbar_core::{Button, Config, ConfigError};
 use serde::Serialize;
 
 /// 設定ファイルの読み書き。
@@ -17,10 +17,9 @@ pub struct Loaded {
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase", tag = "kind", content = "actions")]
+#[serde(rename_all = "camelCase", tag = "kind", content = "button")]
 pub enum SaveError {
-    DuplicateButton(Action, Action),
-    DuplicateShortcut(Action, Action),
+    DuplicateButton(Button),
     Invalid,
     Unwritable,
 }
@@ -28,8 +27,7 @@ pub enum SaveError {
 impl From<ConfigError> for SaveError {
     fn from(error: ConfigError) -> Self {
         match error {
-            ConfigError::DuplicateButton(a, b) => SaveError::DuplicateButton(a, b),
-            ConfigError::DuplicateShortcut(a, b) => SaveError::DuplicateShortcut(a, b),
+            ConfigError::DuplicateButton(button) => SaveError::DuplicateButton(button),
             ConfigError::TooLarge | ConfigError::Malformed | ConfigError::ReservedButton(_) => {
                 SaveError::Invalid
             }

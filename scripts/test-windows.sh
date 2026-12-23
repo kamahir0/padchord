@@ -13,4 +13,4 @@ x86_64-w64-mingw32-clang -municode -O1 -static tests/elevate/elevate.c target/el
 export PADBAR_ELEVATE
 export WINEDLLOVERRIDES="xinput1_4=n"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUNNER="$PWD/scripts/wine-runner.sh"
-cargo test --quiet --target x86_64-pc-windows-gnullvm -p padbar-daemon --test windows
+cargo test --quiet --target x86_64-pc-windows-gnullvm -p padbar-daemon -p padbar-win --test windows --test capture

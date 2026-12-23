@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use padbar_core::{Action, Button, Config};
+use padbar_core::{Button, Config};
 use padbar_settings::{Loaded, SaveError, Store};
 
 struct Folder(PathBuf);
@@ -36,7 +36,7 @@ fn saving_leaves_only_the_finished_file() {
     let store = Store::new(folder.file());
     let mut config = Config::default();
     store.save(&config).unwrap();
-    config.record.button = Some(Button::Y);
+    config.bindings[1].button = Button::Y;
     store.save(&config).unwrap();
     assert_eq!(store.load(), Loaded { config, broken: false });
     assert_eq!(std::fs::read_dir(folder.0.join("PadBar")).unwrap().count(), 1);
@@ -56,7 +56,7 @@ fn conflicting_settings_are_not_written() {
     let folder = Folder::new("conflict");
     let store = Store::new(folder.file());
     let mut config = Config::default();
-    config.replay.button = config.record.button;
-    assert_eq!(store.save(&config), Err(SaveError::DuplicateButton(Action::Record, Action::Replay)));
+    config.bindings[2].button = config.bindings[1].button;
+    assert_eq!(store.save(&config), Err(SaveError::DuplicateButton(Button::Rb)));
     assert!(!folder.file().exists());
 }

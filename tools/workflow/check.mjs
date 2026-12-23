@@ -56,6 +56,24 @@ function section(markdown, title) {
     .trim();
 }
 
+const requirementNames = (text) => [...text.matchAll(/^### Requirement: (.+?)\s*$/gm)].map((m) => m[1]);
+
+/** 作業中の変更が、外す・書き換える・名前を変えるとしている要件。 */
+function replacedRequirements(root, records, capability) {
+  const names = [...records.values()]
+    .filter((dir) => !dir.startsWith("openspec/changes/archive/"))
+    .map((dir) => read(root, `${dir}/specs/${capability}/spec.md`))
+    .flatMap((delta) => delta.split(/^## /m))
+    .flatMap((part) => {
+      if (/^(REMOVED|MODIFIED) Requirements/.test(part)) return requirementNames(part);
+      if (/^RENAMED Requirements/.test(part)) {
+        return [...part.matchAll(/^- FROM: `### Requirement: (.+?)`/gm)].map((m) => m[1]);
+      }
+      return [];
+    });
+  return new Set(names);
+}
+
 const isTestPath = (config, path) => config.testPaths.some((p) => new RegExp(p).test(path));
 
 /** problems は直すまで進めないもの、pending は作業中の変更をしまうまでに埋めるもの。 */
@@ -95,10 +113,15 @@ export function checkTree(root) {
     }
   }
   for (const path of specs) {
-    const found = path.startsWith("openspec/changes/") ? pending : problems;
-    const active = read(root, path).split(/^## REMOVED Requirements$/m)[0];
-    for (const block of active.split(/^#### Scenario: /m).slice(1)) {
-      const title = block.split("\n")[0].trim();
+    const capability = path.match(/^openspec\/specs\/(.+)\/spec\.md$/)?.[1];
+    const replaced = capability ? replacedRequirements(root, records, capability) : new Set();
+    const active = read(root, path).replace(/^## REMOVED Requirements$[\s\S]*?(?=^## |(?![\s\S]))/m, "");
+    let requirement;
+    for (const block of active.split(/^(?=### Requirement: |#### Scenario: )/m)) {
+      requirement = requirementNames(block)[0] ?? requirement;
+      if (!block.startsWith("#### Scenario: ")) continue;
+      const found = !capability || replaced.has(requirement) ? pending : problems;
+      const title = block.split("\n")[0].replace("#### Scenario: ", "").trim();
       const refs = [...block.split(/^#{1,3} /m)[0].matchAll(/^- \*\*検証\*\*: (自動|手動) (\S+)\s*$/gm)];
       if (refs.length === 0) found.push(`${path}: 「${title}」に検証の行がない`);
       for (const [, kind, ref] of refs) {

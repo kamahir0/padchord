@@ -8,7 +8,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use padbar_core::{Button, Config, Hold, Shortcut};
+use padbar_core::{Binding, Button, Chord, Config, Hold};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey,
 };
@@ -18,7 +18,7 @@ const LB: u16 = 0x0100;
 const RB: u16 = 0x0200;
 const BACK: u16 = 0x0020;
 const GUIDE: u16 = 0x0400;
-const Y: u16 = 0x8000;
+const X: u16 = 0x4000;
 
 const SCREENSHOT: usize = 1;
 const RECORD: usize = 2;
@@ -166,15 +166,15 @@ fn changed_settings_apply_without_restart() {
     let mut desk = Desk::new("reload");
     desk.start();
     let mut config = Config::default();
-    config.record.button = Some(Button::Y);
-    config.record.shortcut = Shortcut::CtrlShiftF(12);
+    config.bindings.retain(|binding| binding.button != Button::Rb);
+    config.bindings.push(Binding { button: Button::X, keys: Chord::parse("ctrl+shift+f12").unwrap() });
     desk.save(&config.to_toml());
     sleep(Duration::from_millis(1500));
     desk.pad(BACK, 0);
     desk.pad(BACK | RB, 0);
     desk.pad(BACK, 0);
-    desk.pad(BACK | Y, 0);
-    assert_eq!(desk.received(), [CTRL_SHIFT_F12]);
+    desk.pad(BACK | X, 0);
+    assert_eq!(desk.received(), [CTRL_SHIFT_F12], "{}", desk.log());
 }
 
 #[test]

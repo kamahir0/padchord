@@ -1,6 +1,6 @@
 // テスト用の偽の XInput。PADBAR_FAKE_PAD が指すファイルの内容を、1台目のパッドの状態として返す。
 // ファイルの中身: ボタン(16進) 左トリガー 右トリガー
-// ファイルがなければ、つながっていないとみなす。
+// 中身が違う形か、まだ1度も読めていなければ、つながっていないとみなす。
 #include <stdio.h>
 #include <windows.h>
 
@@ -14,13 +14,22 @@ typedef struct {
 static DWORD read_pad(DWORD slot, State *state) {
     char path[MAX_PATH];
     if (slot != 0 || !GetEnvironmentVariableA("PADBAR_FAKE_PAD", path, MAX_PATH)) return ERROR_DEVICE_NOT_CONNECTED;
+    static State last;
+    static BOOL seen;
     FILE *file = fopen(path, "r");
+    // テストがファイルを置き換える一瞬は開けない。切断とみなすと、常駐は1秒待ってから探し直す。
+    if (!file && seen) {
+        *state = last;
+        return ERROR_SUCCESS;
+    }
     if (!file) return ERROR_DEVICE_NOT_CONNECTED;
     unsigned buttons = 0, left = 0, right = 0;
     int count = fscanf(file, "%x %u %u", &buttons, &left, &right);
     fclose(file);
     if (count != 3) return ERROR_DEVICE_NOT_CONNECTED;
     *state = (State){.buttons = (WORD)buttons, .left_trigger = (BYTE)left, .right_trigger = (BYTE)right};
+    last = *state;
+    seen = TRUE;
     return ERROR_SUCCESS;
 }
 

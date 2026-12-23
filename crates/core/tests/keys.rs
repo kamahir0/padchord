@@ -1,23 +1,37 @@
 use std::time::Duration;
 
-use padbar_core::{Action, Key, KeyStep, Shortcut, key_steps};
+use padbar_core::{Chord, Config, Key, KeyStep, key_steps};
 
+/// 送れるキーのすべてを、修飾キーなしと全部ありの両方で。
 fn every_sequence() -> Vec<Vec<KeyStep>> {
-    let shortcuts = (1..=12).map(Shortcut::CtrlShiftF).chain([Shortcut::Standard]);
-    shortcuts.flat_map(|shortcut| Action::ALL.map(|action| key_steps(action, shortcut))).collect()
+    let keys = (0..=u8::MAX).filter_map(Key::new);
+    keys.flat_map(|key| [false, true].map(|on| Chord { win: on, ctrl: on, alt: on, shift: on, key }))
+        .map(key_steps)
+        .collect()
 }
 
 #[test]
-fn standard_shortcuts_match_game_bar() {
-    let downs = |action| -> Vec<Key> {
-        key_steps(action, Shortcut::Standard)
-            .into_iter()
-            .filter_map(|step| if let KeyStep::Down(key) = step { Some(key) } else { None })
-            .collect()
-    };
-    assert_eq!(downs(Action::Screenshot), [Key::Win, Key::Alt, Key::PrintScreen]);
-    assert_eq!(downs(Action::Record), [Key::Win, Key::Alt, Key::R]);
-    assert_eq!(downs(Action::Replay), [Key::Win, Key::Alt, Key::G]);
+fn default_keys_match_game_bar() {
+    let downs: Vec<Vec<u8>> = Config::default()
+        .bindings
+        .iter()
+        .map(|binding| {
+            key_steps(binding.keys)
+                .into_iter()
+                .filter_map(|step| if let KeyStep::Down(key) = step { Some(key.code()) } else { None })
+                .collect()
+        })
+        .collect();
+    // 左 Win、左 Alt と、PrtScn・R・G。
+    assert_eq!(downs, [[0x5B, 0xA4, 0x2C], [0x5B, 0xA4, 0x52], [0x5B, 0xA4, 0x47]]);
+}
+
+#[test]
+fn every_key_name_is_read_back() {
+    for key in (0..=u8::MAX).filter_map(Key::new) {
+        let chord = Chord { win: false, ctrl: true, alt: false, shift: false, key };
+        assert_eq!(Chord::parse(&String::from(chord)), Some(chord));
+    }
 }
 
 #[test]

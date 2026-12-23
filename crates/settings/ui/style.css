@@ -140,15 +140,22 @@ main {
   padding: 0 24px 24px;
 }
 
-.row {
+.hold,
+.columns,
+.binding {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 250px);
+  grid-template-columns: 176px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 2px 16px;
+  gap: 4px 12px;
   padding: 10px 12px;
 }
 
-.row > p {
+.hold > select {
+  grid-column: 2 / -1;
+}
+
+.hold > p,
+.binding > p {
   grid-column: 1 / -1;
 }
 
@@ -156,22 +163,64 @@ main {
   padding-block: 4px 14px;
 }
 
-#actions {
+.columns {
+  padding-block: 0 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+#bindings {
   list-style: none;
   border-block: 1px solid var(--line);
 }
 
-#actions .row + .row {
+.binding + .binding {
   border-top: 1px solid var(--line);
 }
 
-#actions .row.matched {
+.binding.matched {
   background: var(--accent-soft);
   box-shadow: inset 4px 0 var(--accent);
 }
 
-#actions .row.matched select {
+.binding.matched :is(select, .keys) {
   border-color: var(--text);
+}
+
+.keys {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+
+.change {
+  flex: none;
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.keys.waiting {
+  border: 2px dashed var(--accent);
+}
+
+.remove {
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+
+.meaning {
+  font-size: 14px;
+}
+
+#empty {
+  padding: 12px;
+}
+
+#add {
+  margin-top: 12px;
 }
 
 .problem {
@@ -268,6 +317,7 @@ footer {
 }
 
 #saved {
+  flex: 1;
   color: var(--accent);
 }
 
@@ -276,8 +326,26 @@ footer {
 }
 
 @media (max-width: 440px) {
-  .row {
-    grid-template-columns: minmax(0, 1fr);
+  .hold,
+  .binding {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .hold > *,
+  .binding > .keys {
+    grid-column: 1 / -1;
+  }
+
+  .binding > .keys {
+    order: 1;
+  }
+
+  .binding > p {
+    order: 2;
+  }
+
+  .columns {
+    display: none;
   }
 }
 

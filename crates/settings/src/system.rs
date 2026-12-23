@@ -1,4 +1,4 @@
-use padbar_core::{Action, Button};
+use padbar_core::Button;
 use serde::Serialize;
 
 /// 画面に出す、今の様子。
@@ -7,22 +7,22 @@ pub struct Snapshot {
     daemon_running: bool,
     pad_connected: bool,
     buttons: Vec<Button>,
-    /// 今の押し方で、常駐が呼び出す動作。
-    actions: Vec<Action>,
+    /// 「押しながら」とそろっていて、常駐がキーを送るボタン。
+    fired: Vec<Button>,
 }
 
 #[cfg(windows)]
-pub use windows::{Monitor, open_capture_settings, start_daemon};
+pub use windows::{Monitor, open_capture_settings, record_keys, start_daemon, symbols};
 
 #[cfg(windows)]
 mod windows {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
-    use padbar_core::Config;
+    use padbar_core::{Config, Key, Recorded};
     use padbar_settings::PadView;
-    use padbar_win::{XInput, daemon_is_running};
+    use padbar_win::{XInput, capture_keys, daemon_is_running, is_foreground, symbol};
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows_sys::core::w;
@@ -48,9 +48,26 @@ mod windows {
                 daemon_running: daemon_is_running(),
                 pad_connected: self.pads.is_connected(),
                 buttons: self.pads.buttons(),
-                actions: self.pads.fired().to_vec(),
+                fired: self.pads.fired().to_vec(),
             }
         }
+    }
+
+    /// 次に押されるキーを受け取る。別のウィンドウに移るか、しばらく押されなければやめる。
+    ///
+    /// 受け取る間はキーボード全体が効かないので、離席や切り替えでそのままにしない。
+    // 経緯: bind-any-key / 手動: M7
+    pub fn record_keys(cancelled: impl Fn() -> bool + Send) -> Recorded {
+        const TIME_LIMIT: Duration = Duration::from_secs(15);
+        let started = Instant::now();
+        let stop = move || cancelled() || !is_foreground() || started.elapsed() > TIME_LIMIT;
+        // フックは入れたスレッドで受け取るので、画面の動きに左右されない専用のスレッドを使う。
+        std::thread::scope(|scope| scope.spawn(move || capture_keys(stop)).join())
+            .unwrap_or(Recorded::Cancelled)
+    }
+
+    pub fn symbols() -> Vec<(String, char)> {
+        Key::symbols().filter_map(|key| Some((key.name(), symbol(key)?))).collect()
     }
 
     /// 登録済みのタスクを通して起動する。直接起動すると、管理者権限にならない。
@@ -83,7 +100,7 @@ mod windows {
 /// Mac で画面だけを確かめるための代わり。
 #[cfg(not(windows))]
 mod stand_in {
-    use padbar_core::Config;
+    use padbar_core::{Config, Recorded};
 
     use super::Snapshot;
 
@@ -95,8 +112,16 @@ mod stand_in {
         }
 
         pub fn snapshot(&mut self, _config: &Config) -> Snapshot {
-            Snapshot { daemon_running: false, pad_connected: false, buttons: Vec::new(), actions: Vec::new() }
+            Snapshot { daemon_running: false, pad_connected: false, buttons: Vec::new(), fired: Vec::new() }
         }
+    }
+
+    pub fn record_keys(_cancelled: impl Fn() -> bool + Send) -> Recorded {
+        Recorded::Cancelled
+    }
+
+    pub fn symbols() -> Vec<(String, char)> {
+        Vec::new()
     }
 
     pub fn start_daemon() -> bool {
@@ -109,4 +134,4 @@ mod stand_in {
 }
 
 #[cfg(not(windows))]
-pub use stand_in::{Monitor, open_capture_settings, start_daemon};
+pub use stand_in::{Monitor, open_capture_settings, record_keys, start_daemon, symbols};

@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use padbar_core::{Action, Binding, Button, Config, Hold, PadSet, RawPad, Shortcut};
+use padbar_core::{Binding, Button, Chord, Config, Hold, PadSet, RawPad};
 
 const LB: u16 = 0x0100;
 const RB: u16 = 0x0200;
@@ -21,16 +21,19 @@ impl Pad {
         pad
     }
 
-    fn send(&mut self, raw: RawPad) -> Option<Action> {
+    fn send(&mut self, raw: RawPad) -> Option<Button> {
         self.now += Duration::from_millis(16);
-        self.pads.poll(&self.config, self.now, |slot| (slot == 0).then_some(raw)).pop()
+        self.pads
+            .poll(&self.config, self.now, |slot| (slot == 0).then_some(raw))
+            .pop()
+            .map(|fired| fired.button)
     }
 
-    fn press(&mut self, buttons: u16) -> Option<Action> {
+    fn press(&mut self, buttons: u16) -> Option<Button> {
         self.send(RawPad { buttons, ..RawPad::default() })
     }
 
-    fn pull_right(&mut self, buttons: u16, right_trigger: u8) -> Option<Action> {
+    fn pull_right(&mut self, buttons: u16, right_trigger: u8) -> Option<Button> {
         self.send(RawPad { buttons, right_trigger, ..RawPad::default() })
     }
 
@@ -48,24 +51,24 @@ impl Pad {
 fn default_chords_trigger_each_action() {
     let mut pad = Pad::new(Config::default());
     assert_eq!(pad.press(BACK), None);
-    assert_eq!(pad.press(BACK | LB), Some(Action::Screenshot));
+    assert_eq!(pad.press(BACK | LB), Some(Button::Lb));
     assert_eq!(pad.press(BACK), None);
-    assert_eq!(pad.press(BACK | RB), Some(Action::Record));
+    assert_eq!(pad.press(BACK | RB), Some(Button::Rb));
     assert_eq!(pad.press(BACK), None);
-    assert_eq!(pad.pull_right(BACK, 255), Some(Action::Replay));
+    assert_eq!(pad.pull_right(BACK, 255), Some(Button::Rt));
 }
 
 #[test]
 fn chord_pressed_within_one_reading_counts() {
     let mut pad = Pad::new(Config::default());
-    assert_eq!(pad.press(BACK | LB), Some(Action::Screenshot));
+    assert_eq!(pad.press(BACK | LB), Some(Button::Lb));
 }
 
 #[test]
 fn guide_can_be_the_hold_button() {
     let mut pad = Pad::new(Config { hold: Hold::Guide, ..Config::default() });
     assert_eq!(pad.press(GUIDE), None);
-    assert_eq!(pad.press(GUIDE | RB), Some(Action::Record));
+    assert_eq!(pad.press(GUIDE | RB), Some(Button::Rb));
     pad.press(0);
     pad.wait(1000);
     pad.press(BACK);
@@ -94,7 +97,11 @@ fn buttons_held_at_connection_do_nothing() {
     assert_eq!(pad.press(BACK | LB), None);
     assert_eq!(pad.press(BACK | LB), None);
     assert_eq!(pad.press(BACK), None);
-    assert_eq!(pad.press(BACK | LB), Some(Action::Screenshot));
+    assert_eq!(pad.press(BACK | LB), Some(Button::Lb));
+}
+
+fn buttons(fired: Vec<Binding>) -> Vec<Button> {
+    fired.into_iter().map(|binding| binding.button).collect()
 }
 
 fn pressed(buttons: u16) -> Option<RawPad> {
@@ -109,7 +116,7 @@ fn chords_do_not_span_pads() {
     let both = |first, second| move |slot| if slot == 0 { pressed(first) } else { pressed(second) };
     assert_eq!(pads.poll(&config, now, both(0, 0)), []);
     assert_eq!(pads.poll(&config, now, both(BACK, LB)), []);
-    assert_eq!(pads.poll(&config, now, both(BACK | RB, LB)), [Action::Record]);
+    assert_eq!(buttons(pads.poll(&config, now, both(BACK | RB, LB))), [Button::Rb]);
 }
 
 #[test]
@@ -120,8 +127,8 @@ fn mirrored_pad_fires_once() {
     pads.poll(&config, now, |_| pressed(0));
     // 写しのほうが少し遅れて届いても、1回と数える。
     assert_eq!(
-        pads.poll(&config, now, |slot| pressed(if slot == 0 { BACK | RB } else { 0 })),
-        [Action::Record]
+        buttons(pads.poll(&config, now, |slot| pressed(if slot == 0 { BACK | RB } else { 0 }))),
+        [Button::Rb]
     );
     assert_eq!(pads.poll(&config, now + Duration::from_millis(16), |_| pressed(BACK | RB)), []);
 }
@@ -157,7 +164,7 @@ fn unplugged_pad_is_forgotten() {
 fn fires_once_while_held() {
     let mut pad = Pad::new(Config::default());
     pad.press(BACK);
-    assert_eq!(pad.press(BACK | RB), Some(Action::Record));
+    assert_eq!(pad.press(BACK | RB), Some(Button::Rb));
     for _ in 0..200 {
         assert_eq!(pad.press(BACK | RB), None);
     }
@@ -167,7 +174,7 @@ fn fires_once_while_held() {
 fn bounce_does_not_toggle_recording_twice() {
     let mut pad = Pad::new(Config::default());
     pad.press(BACK);
-    assert_eq!(pad.press(BACK | RB), Some(Action::Record));
+    assert_eq!(pad.press(BACK | RB), Some(Button::Rb));
     assert_eq!(pad.press(BACK), None);
     assert_eq!(pad.press(BACK | RB), None);
 }
@@ -176,10 +183,10 @@ fn bounce_does_not_toggle_recording_twice() {
 fn fires_again_after_cooldown() {
     let mut pad = Pad::new(Config::default());
     pad.press(BACK);
-    assert_eq!(pad.press(BACK | RB), Some(Action::Record));
+    assert_eq!(pad.press(BACK | RB), Some(Button::Rb));
     pad.press(BACK);
     pad.wait(300);
-    assert_eq!(pad.press(BACK | RB), Some(Action::Record));
+    assert_eq!(pad.press(BACK | RB), Some(Button::Rb));
 }
 
 #[test]
@@ -187,12 +194,12 @@ fn trigger_wobble_counts_as_one_pull() {
     let mut pad = Pad::new(Config::default());
     pad.press(BACK);
     assert_eq!(pad.pull_right(BACK, 80), None);
-    assert_eq!(pad.pull_right(BACK, 110), Some(Action::Replay));
+    assert_eq!(pad.pull_right(BACK, 110), Some(Button::Rt));
     pad.wait(1000);
     assert_eq!(pad.pull_right(BACK, 80), None);
     assert_eq!(pad.pull_right(BACK, 110), None);
     assert_eq!(pad.pull_right(BACK, 30), None);
-    assert_eq!(pad.pull_right(BACK, 110), Some(Action::Replay));
+    assert_eq!(pad.pull_right(BACK, 110), Some(Button::Rt));
 }
 
 #[test]
@@ -211,11 +218,23 @@ fn resuming_while_held_does_nothing() {
 }
 
 #[test]
-fn unassigned_action_never_fires() {
-    let unassigned = Binding { button: None, shortcut: Shortcut::Standard };
-    let mut pad = Pad::new(Config { replay: unassigned, ..Config::default() });
+fn removed_binding_never_fires() {
+    let mut config = Config::default();
+    config.bindings.retain(|binding| binding.button != Button::Rt);
+    let mut pad = Pad::new(config);
     pad.press(BACK);
     assert_eq!(pad.pull_right(BACK, 255), None);
+}
+
+#[test]
+fn added_binding_sends_its_own_keys() {
+    let added = Binding { button: Button::X, keys: Chord::parse("ctrl+shift+f12").unwrap() };
+    let mut config = Config::default();
+    config.bindings.push(added);
+    let mut pads = PadSet::default();
+    let now = Instant::now();
+    pads.poll(&config, now, |_| pressed(BACK));
+    assert_eq!(pads.poll(&config, now, |_| pressed(BACK | 0x4000)), [added]);
 }
 
 #[test]

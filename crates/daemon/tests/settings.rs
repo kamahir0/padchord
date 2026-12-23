@@ -31,7 +31,7 @@ impl Drop for Folder {
 
 fn record_on(button: Button) -> Config {
     let mut config = Config::default();
-    config.record.button = Some(button);
+    config.bindings[1].button = button;
     config
 }
 

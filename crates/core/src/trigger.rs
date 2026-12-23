@@ -1,8 +1,8 @@
 use std::time::{Duration, Instant};
 
-use crate::{Action, Buttons, Config, RawPad};
+use crate::{Binding, Button, Buttons, Config, RawPad};
 
-/// 同じ動作を続けて受け付けない長さ。
+/// 同じボタンを続けて受け付けない長さ。
 ///
 /// 接点が揺れて2回押したと読めると、始めた録画がすぐ止まってしまう。
 /// 1台のパッドが2つの番号に見えることもある（仮想パッドを作るソフトなど）ので、全パッドで共通に数える。
@@ -17,23 +17,19 @@ struct PadWatcher {
 }
 
 impl PadWatcher {
-    /// 今の状態を渡し、この瞬間にそろった動作を受け取る。
+    /// 今の状態を渡し、この瞬間にそろった割り当てを受け取る。
     ///
     /// 使わない設定の間も状態は追い続ける。止めると、再開した瞬間に押しっぱなしのボタンで反応する。
     // 経緯: add-pad-capture / テスト: resuming_while_held_does_nothing
-    fn update(&mut self, raw: RawPad, config: &Config) -> Option<Action> {
+    fn update(&mut self, raw: RawPad, config: &Config) -> Option<Binding> {
         let current = Buttons::read(raw, self.previous.unwrap_or_default());
         let previous = self.previous.replace(current)?;
 
         if !config.enabled || !current.contains(config.hold.button()) {
             return None;
         }
-        Action::ALL.into_iter().find(|&action| {
-            config
-                .binding(action)
-                .button
-                .is_some_and(|button| current.contains(button) && !previous.contains(button))
-        })
+        let pressed = |button| current.contains(button) && !previous.contains(button);
+        config.bindings.iter().copied().find(|binding| pressed(binding.button))
     }
 }
 
@@ -49,18 +45,18 @@ const RECHECK: Duration = Duration::from_secs(1);
 pub struct PadSet {
     pads: [PadWatcher; PAD_SLOTS as usize],
     next_check: [Option<Instant>; PAD_SLOTS as usize],
-    last_fired: [Option<Instant>; Action::ALL.len()],
+    last_fired: [Option<Instant>; Button::ALL.len()],
 }
 
 impl PadSet {
-    /// 今の状態を1回ずつ読み、呼び出すべき動作を集める。`read` は未接続なら None を返す。
+    /// 今の状態を1回ずつ読み、送るべき割り当てを集める。`read` は未接続なら None を返す。
     pub fn poll(
         &mut self,
         config: &Config,
         now: Instant,
         mut read: impl FnMut(u32) -> Option<RawPad>,
-    ) -> Vec<Action> {
-        let mut actions = Vec::new();
+    ) -> Vec<Binding> {
+        let mut fired = Vec::new();
         for (slot, (pad, next_check)) in (0..).zip(self.pads.iter_mut().zip(&mut self.next_check)) {
             if next_check.is_some_and(|at| now < at) {
                 continue;
@@ -68,11 +64,11 @@ impl PadSet {
             match read(slot) {
                 Some(raw) => {
                     *next_check = None;
-                    let Some(action) = pad.update(raw, config) else { continue };
-                    let last = &mut self.last_fired[action as usize];
+                    let Some(binding) = pad.update(raw, config) else { continue };
+                    let last = &mut self.last_fired[binding.button as usize];
                     if last.is_none_or(|at| now.duration_since(at) >= COOLDOWN) {
                         *last = Some(now);
-                        actions.push(action);
+                        fired.push(binding);
                     }
                 }
                 None => {
@@ -82,7 +78,7 @@ impl PadSet {
                 }
             }
         }
-        actions
+        fired
     }
 
     pub fn is_connected(&self) -> bool {

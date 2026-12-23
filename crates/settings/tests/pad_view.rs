@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use padbar_core::{Action, Config, RawPad};
+use padbar_core::{Button, Config, RawPad};
 use padbar_settings::PadView;
 
 const LB: u16 = 0x0100;
@@ -18,8 +18,8 @@ impl Screen {
         screen
     }
 
-    /// 2台のパッドのボタンを渡し、画面で光る動作を受け取る。
-    fn press(&mut self, pads: [u16; 2]) -> Vec<Action> {
+    /// 2台のパッドのボタンを渡し、画面で光るボタンを受け取る。
+    fn press(&mut self, pads: [u16; 2]) -> Vec<Button> {
         self.view.update(&self.config, Instant::now(), |slot| {
             pads.get(slot as usize).map(|&buttons| RawPad { buttons, ..RawPad::default() })
         });
@@ -36,8 +36,8 @@ fn screen_judges_chords_like_the_daemon() {
     assert_eq!(screen.press([BACK, LB]), [], "別々のパッド");
     screen.press([0, 0]);
     screen.press([BACK, 0]);
-    assert_eq!(screen.press([BACK | LB, 0]), [Action::Screenshot]);
-    assert_eq!(screen.press([BACK | LB, 0]), [Action::Screenshot], "押している間は見せ続ける");
+    assert_eq!(screen.press([BACK | LB, 0]), [Button::Lb]);
+    assert_eq!(screen.press([BACK | LB, 0]), [Button::Lb], "押している間は見せ続ける");
     assert_eq!(screen.press([BACK, 0]), []);
 }
 
@@ -45,5 +45,5 @@ fn screen_judges_chords_like_the_daemon() {
 fn chords_can_be_tried_while_paused() {
     let mut screen = Screen::new(Config { enabled: false, ..Config::default() });
     screen.press([BACK, 0]);
-    assert_eq!(screen.press([BACK | LB, 0]), [Action::Screenshot]);
+    assert_eq!(screen.press([BACK | LB, 0]), [Button::Lb]);
 }

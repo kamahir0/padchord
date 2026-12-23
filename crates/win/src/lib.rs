@@ -1,12 +1,16 @@
 //! 常駐と設定画面が共に使う Windows の入出力。
 
 #[cfg(windows)]
+mod capture;
+#[cfg(windows)]
 mod elevation;
 #[cfg(windows)]
 mod instance;
 #[cfg(windows)]
 mod xinput;
 
+#[cfg(windows)]
+pub use capture::{capture_keys, is_foreground, symbol};
 #[cfg(windows)]
 pub use elevation::is_elevated;
 #[cfg(windows)]

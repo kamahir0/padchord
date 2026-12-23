@@ -8,32 +8,40 @@ const html = readFileSync(new URL("../ui/index.html", import.meta.url), "utf8");
 const DEFAULTS = {
   enabled: true,
   hold: "back",
-  screenshot: { button: "lb", shortcut: "standard" },
-  record: { button: "rb", shortcut: "standard" },
-  replay: { button: "rt", shortcut: "standard" },
+  bindings: [
+    { button: "lb", keys: "win+alt+printscreen" },
+    { button: "rb", keys: "win+alt+r" },
+    { button: "rt", keys: "win+alt+g" },
+  ],
 };
 
 let running;
 afterEach(() => running?.stop());
 
+/** 初期設定のうち、1行だけを変えたもの。 */
+const withBinding = (index, changed) => ({
+  ...DEFAULTS,
+  bindings: DEFAULTS.bindings.map((binding, i) => (i === index ? { ...binding, ...changed } : binding)),
+});
+
 /** Rust 側の代わり。重なりの判定は本物と同じ形の失敗を返す。 */
 async function open({ config = DEFAULTS, broken = false, snapshot = {} } = {}) {
-  const { document, Event } = new JSDOM(html, { pretendToBeVisual: true }).window;
+  const { document, Event, MouseEvent } = new JSDOM(html, { pretendToBeVisual: true }).window;
   const calls = [];
-  const state = { daemon_running: true, pad_connected: true, buttons: [], actions: [], ...snapshot };
+  const state = { daemon_running: true, pad_connected: true, buttons: [], fired: [], ...snapshot };
+  /** 登録の待ち受けに、押されたキーを順に渡す。 */
+  let press;
   const invoke = async (command, args) => {
     calls.push([command, args]);
     if (command === "load") return { config: structuredClone(config), broken };
     if (command === "snapshot") return state;
+    if (command === "symbols") return { oem_3: "@" };
+    if (command === "record_keys") return new Promise((resolve) => (press = resolve));
+    if (command === "cancel_recording") press({ kind: "cancelled" });
     if (command === "save") {
-      const { screenshot, record, replay } = args.config;
-      const list = Object.entries({ screenshot, record, replay });
-      for (const [i, [name, { button, shortcut }]] of list.entries())
-        for (const [other, previous] of list.slice(0, i)) {
-          if (button && button === previous.button) throw { kind: "duplicateButton", actions: [other, name] };
-          if (shortcut !== "standard" && shortcut === previous.shortcut)
-            throw { kind: "duplicateShortcut", actions: [other, name] };
-        }
+      const buttons = args.config.bindings.map(({ button }) => button);
+      const button = buttons.find((value, index) => buttons.indexOf(value) !== index);
+      if (button) throw { kind: "duplicateButton", button };
     }
     return true;
   };
@@ -43,9 +51,35 @@ async function open({ config = DEFAULTS, broken = false, snapshot = {} } = {}) {
     $,
     document,
     state,
-    async choose(id, value) {
-      $(id).value = value;
-      $(id).dispatchEvent(new Event("change"));
+    row: (index) => {
+      const row = $("bindings").children[index];
+      return row && {
+        element: row,
+        button: row.querySelector(".button"),
+        keys: row.querySelector(".keys"),
+        chord: () => row.querySelector(".chord").textContent,
+        meaning: () => row.querySelector(".meaning").textContent,
+        problem: row.querySelector(".problem"),
+        remove: row.querySelector(".remove"),
+      };
+    },
+    async choose(index, button) {
+      const select = $("bindings").children[index].querySelector(".button");
+      select.value = button;
+      select.dispatchEvent(new Event("change"));
+      await running.saved();
+    },
+    /** 押されたキーを Rust 側から返す。 */
+    async press(result) {
+      press(result);
+      await new Promise((resolve) => setTimeout(resolve));
+      await running.saved();
+    },
+    /** マウスで押す。 */
+    async click(element) {
+      element.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve));
+      element.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
       await running.saved();
     },
     saves: () => calls.filter(([command]) => command === "save").map(([, args]) => args.config),
@@ -61,10 +95,10 @@ test("screen_shows_pressed_buttons_and_matched_action", async () => {
   await screen.settle();
   assert.equal(screen.$("pressed").textContent, "−（BACK）");
   assert.equal(screen.document.querySelector(".matched"), null);
-  Object.assign(screen.state, { buttons: ["rb", "back"], actions: ["record"] });
+  Object.assign(screen.state, { buttons: ["rb", "back"], fired: ["rb"] });
   await screen.settle();
-  assert.match(screen.$("pressed").textContent, /RB ＋ −（BACK） → 録画の開始 \/ 停止/);
-  assert.equal(screen.document.querySelector(".matched").dataset.action, "record");
+  assert.match(screen.$("pressed").textContent, /RB ＋ −（BACK） → Win \+ Alt \+ R（録画の開始 \/ 停止）/);
+  assert.equal(screen.document.querySelector(".matched"), screen.row(1).element);
 });
 
 test("stopped_daemon_offers_start_button", async () => {
@@ -80,55 +114,143 @@ test("stopped_daemon_offers_start_button", async () => {
   assert.equal(screen.$("stopped").hidden, true);
 });
 
+test("known_keys_are_explained", async () => {
+  const screen = await open({ config: withBinding(2, { keys: "ctrl+shift+oem_3" }) });
+  assert.equal(screen.row(0).chord(), "Win + Alt + PrtScn");
+  assert.equal(screen.row(0).meaning(), "スクショ（Game Bar の初期設定）");
+  assert.equal(screen.row(1).meaning(), "録画の開始 / 停止（Game Bar の初期設定）");
+  assert.equal(screen.row(2).chord(), "Ctrl + Shift + @");
+  assert.match(screen.row(2).meaning(), /「ショートカット」に同じキーを登録すると使えます/);
+});
+
 test("changing_a_button_saves_immediately", async () => {
   const screen = await open();
-  await screen.choose("record-button", "y");
-  assert.deepEqual(screen.saves(), [{ ...DEFAULTS, record: { button: "y", shortcut: "standard" } }]);
+  await screen.choose(1, "y");
+  assert.deepEqual(screen.saves(), [withBinding(1, { button: "y" })]);
   assert.equal(screen.$("saved").textContent, "保存しました");
+});
+
+test("pressing_keys_registers_them", async () => {
+  const screen = await open();
+  await screen.click(screen.row(0).keys);
+  assert.equal(screen.row(0).chord(), "キーを押してください…");
+  assert.equal(screen.saves().length, 0);
+  await screen.press({ kind: "chord", keys: "ctrl+shift+f9" });
+  assert.equal(screen.row(0).chord(), "Ctrl + Shift + F9");
+  assert.deepEqual(screen.saves(), [withBinding(0, { keys: "ctrl+shift+f9" })]);
+});
+
+test("cancelling_keeps_the_binding", async () => {
+  const screen = await open({ broken: true });
+  await screen.click(screen.row(0).keys);
+  await screen.press({ kind: "cancelled" });
+  assert.equal(screen.row(0).chord(), "Win + Alt + PrtScn");
+  // 登録中の行をもう一度押すのも、やめる操作。離したときに始め直さない。
+  await screen.click(screen.row(0).keys);
+  await screen.click(screen.row(0).keys);
+  assert.ok(screen.called("cancel_recording"));
+  assert.equal(screen.row(0).chord(), "Win + Alt + PrtScn");
+  // 何も変えていないので、読めなかったファイルを上書きしない。
+  assert.equal(screen.saves().length, 0);
+});
+
+test("unsupported_key_is_explained", async () => {
+  const screen = await open();
+  await screen.click(screen.row(0).keys);
+  await screen.press({ kind: "unsupported" });
+  assert.match(screen.row(0).problem.textContent, /そのキーは使えません/);
+  assert.equal(screen.row(0).chord(), "キーを押してください…");
+  await screen.press({ kind: "chord", keys: "f9" });
+  assert.equal(screen.row(0).problem.hidden, true);
+  assert.equal(screen.saves().at(-1).bindings[0].keys, "f9");
+});
+
+test("binding_can_be_added", async () => {
+  const screen = await open();
+  await screen.click(screen.$("add"));
+  assert.equal(screen.row(3).button.value, "lt", "まだ使っていないボタン");
+  assert.equal(screen.document.activeElement, screen.row(3).keys);
+  await screen.press({ kind: "chord", keys: "win+alt+m" });
+  const added = { button: "lt", keys: "win+alt+m" };
+  assert.deepEqual(screen.saves(), [{ ...DEFAULTS, bindings: [...DEFAULTS.bindings, added] }]);
+});
+
+test("row_without_keys_is_not_saved", async () => {
+  const screen = await open();
+  await screen.click(screen.$("add"));
+  await screen.press({ kind: "cancelled" });
+  assert.equal(screen.row(3).chord(), "キーを登録");
+  assert.match(screen.row(3).meaning(), /登録するまで、このボタンは動きません/);
+  await screen.choose(3, "x");
+  await screen.choose(0, "a");
+  assert.deepEqual(screen.saves(), [withBinding(0, { button: "a" })]);
+  await screen.click(screen.row(3).remove);
+  assert.equal(screen.row(3), undefined);
+});
+
+test("binding_can_be_removed_and_restored", async () => {
+  const screen = await open();
+  await screen.click(screen.row(1).remove);
+  const [first, , third] = DEFAULTS.bindings;
+  assert.deepEqual(screen.saves().at(-1).bindings, [first, third]);
+  assert.equal(screen.$("saved").textContent, "RB を削除しました");
+  assert.equal(screen.document.activeElement, screen.row(1).remove);
+  await screen.click(screen.$("undo"));
+  assert.deepEqual(screen.saves().at(-1), DEFAULTS);
+  assert.equal(screen.$("undo").hidden, true);
+});
+
+test("last_binding_can_be_removed", async () => {
+  const screen = await open({ config: { ...DEFAULTS, bindings: DEFAULTS.bindings.slice(0, 1) } });
+  await screen.click(screen.row(0).remove);
+  assert.equal(screen.$("empty").hidden, false);
+  assert.equal(screen.document.activeElement, screen.$("add"));
+});
+
+test("removing_a_row_while_recording_discards_the_keys", async () => {
+  const screen = await open();
+  await screen.click(screen.row(0).keys);
+  screen.row(0).remove.click();
+  await screen.press({ kind: "chord", keys: "f9" });
+  assert.deepEqual(screen.saves().at(-1).bindings, DEFAULTS.bindings.slice(1));
 });
 
 test("conflict_is_explained_and_not_saved", async () => {
   const screen = await open();
-  await screen.choose("replay-button", "lb");
+  await screen.choose(2, "lb");
   assert.equal(screen.$("saved").textContent, "重なりを直すと保存されます");
-  assert.match(screen.$("replay-problem").textContent, /LB は「スクショ」と重なっています/);
-  assert.equal(screen.$("replay-button").getAttribute("aria-invalid"), "true");
+  for (const index of [0, 2]) {
+    assert.match(screen.row(index).problem.textContent, /LB を2つの行で使っています/);
+    assert.equal(screen.row(index).button.getAttribute("aria-invalid"), "true");
+  }
+  assert.equal(screen.row(1).problem.hidden, true);
   // もう片方を変えて重なりが消えれば、まとめて保存される。
-  await screen.choose("screenshot-button", "rt");
+  await screen.choose(0, "rt");
   assert.equal(screen.$("saved").textContent, "保存しました");
-  assert.equal(screen.$("replay-problem").hidden, true);
-  assert.equal(screen.saves().at(-1).screenshot.button, "rt");
-  assert.equal(screen.saves().at(-1).replay.button, "lb");
-});
-
-test("shortcut_conflict_is_explained", async () => {
-  const screen = await open();
-  await screen.choose("record-shortcut", "ctrl+shift+f1");
-  await screen.choose("replay-shortcut", "ctrl+shift+f1");
-  assert.match(screen.$("replay-problem").textContent, /Ctrl \+ Shift \+ F1 は「録画の開始 \/ 停止」と重なっています/);
-  assert.equal(screen.$("replay-shortcut").getAttribute("aria-invalid"), "true");
+  assert.equal(screen.row(2).problem.hidden, true);
+  assert.deepEqual(screen.saves().at(-1).bindings.map(({ button }) => button), ["rt", "rb", "lb"]);
 });
 
 test("pausing_works_even_while_buttons_conflict", async () => {
   const screen = await open();
-  await screen.choose("replay-button", "lb");
+  await screen.choose(2, "lb");
   screen.$("enabled").click();
   await running.saved();
   await screen.settle();
   assert.deepEqual(screen.saves().at(-1), { ...DEFAULTS, enabled: false });
   assert.equal(screen.$("daemon-status").textContent, "一時停止中");
-  assert.equal(screen.$("replay-button").value, "lb");
-  assert.equal(screen.$("replay-problem").hidden, false);
+  assert.equal(screen.row(2).button.value, "lb");
+  assert.equal(screen.row(2).problem.hidden, false);
 });
 
 test("screen_never_claims_to_work_when_it_does_not", async () => {
-  const screen = await open({ snapshot: { buttons: ["back", "lb"], actions: ["screenshot"] } });
-  assert.match(screen.$("pressed").textContent, /→ スクショ$/);
+  const screen = await open({ snapshot: { buttons: ["back", "lb"], fired: ["lb"] } });
+  assert.match(screen.$("pressed").textContent, /→ Win \+ Alt \+ PrtScn（スクショ）$/);
   screen.state.daemon_running = false;
   await screen.settle();
-  assert.match(screen.$("pressed").textContent, /→ スクショ（PadBar が止まっているので動きません）/);
+  assert.match(screen.$("pressed").textContent, /（スクショ）。PadBar が止まっているので動きません/);
   assert.equal(screen.document.querySelector(".matched"), null);
-  Object.assign(screen.state, { daemon_running: true, pad_connected: false, buttons: [], actions: [] });
+  Object.assign(screen.state, { daemon_running: true, pad_connected: false, buttons: [], fired: [] });
   await screen.settle();
   assert.equal(screen.$("daemon-status").textContent, "パッドを待っています");
 });
@@ -140,18 +262,10 @@ test("pressing_only_the_action_button_tells_what_is_missing", async () => {
 
 test("unsaved_conflict_is_not_tried_out", async () => {
   const screen = await open();
-  await screen.choose("replay-button", "lb");
+  await screen.choose(2, "lb");
   await screen.settle();
   // 「押してみる」は、常駐が従っている保存済みの内容で判定する。
   assert.deepEqual(screen.last("snapshot").config, DEFAULTS);
-});
-
-test("action_can_be_left_unused", async () => {
-  const screen = await open({ config: { ...DEFAULTS, replay: { shortcut: "standard" } } });
-  assert.equal(screen.$("replay-button").value, "");
-  await screen.choose("record-button", "");
-  assert.equal(screen.saves()[0].record.button, null);
-  assert.equal(screen.$("saved").textContent, "保存しました");
 });
 
 test("broken_file_is_announced_until_saved", async () => {
@@ -166,21 +280,24 @@ test("broken_file_is_announced_until_saved", async () => {
 
 test("replay_row_explains_windows_setting", async () => {
   const screen = await open();
-  assert.match(screen.$("replay-note").textContent, /バックグラウンド録画.*オンのときだけ保存/);
-  screen.$("open-capture-settings").click();
+  const note = (index) => screen.row(index).element.querySelector(".replay");
+  assert.equal(note(0).hidden, true);
+  assert.equal(note(2).hidden, false);
+  assert.match(note(2).textContent, /バックグラウンド録画.*オンのときだけ保存/);
+  note(2).querySelector("button").click();
   assert.ok(screen.called("open_capture_settings"));
 });
 
 test("reset_can_be_undone_and_keeps_the_pause", async () => {
-  const changed = { ...DEFAULTS, enabled: false, record: { button: "y", shortcut: "ctrl+shift+f12" } };
+  const changed = { ...withBinding(1, { button: "y", keys: "ctrl+shift+f12" }), enabled: false };
   const screen = await open({ config: changed });
-  assert.equal(screen.$("record-shortcut").value, "ctrl+shift+f12");
   screen.$("reset").click();
   await running.saved();
   assert.deepEqual(screen.saves().at(-1), { ...DEFAULTS, enabled: false });
-  assert.equal(screen.$("reset").textContent, "取り消す");
-  screen.$("reset").click();
+  assert.equal(screen.$("reset").disabled, true);
+  assert.equal(screen.document.activeElement, screen.$("undo"));
+  screen.$("undo").click();
   await running.saved();
   assert.deepEqual(screen.saves().at(-1), changed);
-  assert.equal(screen.$("reset").textContent, "初期設定に戻す");
+  assert.equal(screen.$("undo").hidden, true);
 });
