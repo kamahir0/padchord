@@ -44,12 +44,14 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 const onlyProblem = (pattern) => {
-  const problems = checkTree(root);
+  const { problems } = checkTree(root);
   assert.equal(problems.length, 1, problems.join("\n"));
   assert.match(problems[0], pattern);
 };
 
-test("そろっていれば問題なし", () => assert.deepEqual(checkTree(root), []));
+const CLEAN = { problems: [], pending: [] };
+
+test("そろっていれば問題なし", () => assert.deepEqual(checkTree(root), CLEAN));
 
 test("根幹に対応する仕様がない", () => {
   write("CORE.md", "- **C1** 反応する\n- **C2** 静か\n");
@@ -65,7 +67,7 @@ test("作業中の差分も仕様として数える", () => {
   write("CORE.md", "- **C1** 反応する\n- **C2** 静か\n");
   write("openspec/changes/quiet/proposal.md", PROPOSAL);
   write("openspec/changes/quiet/specs/pad/spec.md", spec("- **検証**: 手動 M1").replace("C1", "C2"));
-  assert.deepEqual(checkTree(root), []);
+  assert.deepEqual(checkTree(root), CLEAN);
 });
 
 test("シナリオに検証の行がない", () => {
@@ -86,7 +88,23 @@ test("シナリオの手動項目が実在しない", () => {
 test("消す仕様には検証の行を求めない", () => {
   write("openspec/changes/drop/proposal.md", PROPOSAL);
   write("openspec/changes/drop/specs/pad/spec.md", "## REMOVED Requirements\n\n#### Scenario: 旧\n\n- **WHEN** 押す\n");
-  assert.deepEqual(checkTree(root), []);
+  assert.deepEqual(checkTree(root), CLEAN);
+});
+
+test("作業中の不足は残りとして数え、止めない", () => {
+  write("CORE.md", "- **C1** 反応する\n- **C2** 静か\n- **C3** 速い\n");
+  write("openspec/changes/quiet/proposal.md", PROPOSAL);
+  write("openspec/changes/quiet/specs/pad/spec.md", spec("- **検証**: 自動 later").replace("C1", "C2"));
+  const { problems, pending } = checkTree(root);
+  assert.deepEqual(problems, []);
+  assert.equal(pending.length, 2, pending.join("\n"));
+});
+
+test("作業中でも、確定した仕様の不足は止める", () => {
+  write("openspec/changes/quiet/proposal.md", PROPOSAL);
+  write("tests/a.rs", "");
+  write("src/a.rs", "");
+  onlyProblem(/openspec\/specs\/pad\/spec\.md: .*fires_once がない/);
 });
 
 test("コメントの経緯が実在しない", () => {

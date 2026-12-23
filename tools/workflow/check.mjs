@@ -58,12 +58,15 @@ function section(markdown, title) {
 
 const isTestPath = (config, path) => config.testPaths.some((p) => new RegExp(p).test(path));
 
+/** problems は直すまで進めないもの、pending は作業中の変更をしまうまでに埋めるもの。 */
 export function checkTree(root) {
   const config = loadConfig(root);
   const files = walk(root, config.ignore);
   const problems = [];
+  const pending = [];
 
   const records = changeRecords(root);
+  const working = [...records.values()].some((dir) => !dir.startsWith("openspec/changes/archive/"));
   const manualIds = new Set(
     [...read(root, config.manualChecks).matchAll(/^## (M\d+)\b/gm)].map((m) => m[1]),
   );
@@ -88,18 +91,19 @@ export function checkTree(root) {
   const specText = specs.map((path) => read(root, path)).join("\n");
   for (const [, id] of read(root, config.core).matchAll(/^- \*\*(C\d+)\*\*/gm)) {
     if (!new RegExp(`根幹:[^）)\\n]*\\b${id}\\b`).test(specText)) {
-      problems.push(`${config.core}: ${id} に対応する仕様がない`);
+      (working ? pending : problems).push(`${config.core}: ${id} に対応する仕様がない`);
     }
   }
   for (const path of specs) {
+    const found = path.startsWith("openspec/changes/") ? pending : problems;
     const active = read(root, path).split(/^## REMOVED Requirements$/m)[0];
     for (const block of active.split(/^#### Scenario: /m).slice(1)) {
       const title = block.split("\n")[0].trim();
       const refs = [...block.split(/^#{1,3} /m)[0].matchAll(/^- \*\*検証\*\*: (自動|手動) (\S+)\s*$/gm)];
-      if (refs.length === 0) problems.push(`${path}: 「${title}」に検証の行がない`);
+      if (refs.length === 0) found.push(`${path}: 「${title}」に検証の行がない`);
       for (const [, kind, ref] of refs) {
-        if (kind === "自動" && !testExists(ref)) problems.push(`${path}: 「${title}」のテスト ${ref} がない`);
-        if (kind === "手動" && !manualIds.has(ref)) problems.push(`${path}: 「${title}」の手動項目 ${ref} がない`);
+        if (kind === "自動" && !testExists(ref)) found.push(`${path}: 「${title}」のテスト ${ref} がない`);
+        if (kind === "手動" && !manualIds.has(ref)) found.push(`${path}: 「${title}」の手動項目 ${ref} がない`);
       }
     }
   }
@@ -119,7 +123,7 @@ export function checkTree(root) {
       if (manual && !manualIds.has(manual)) problems.push(`${at}: 手動項目 ${manual} がない`);
     });
   }
-  return problems;
+  return { problems, pending };
 }
 
 export function checkCommit(root, message) {
@@ -161,7 +165,11 @@ export function checkCommit(root, message) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const root = process.cwd();
   const [flag, file] = process.argv.slice(2);
-  const problems = flag === "--commit-msg" ? checkCommit(root, readFileSync(file, "utf8")) : checkTree(root);
+  const { problems, pending } =
+    flag === "--commit-msg"
+      ? { problems: checkCommit(root, readFileSync(file, "utf8")), pending: [] }
+      : checkTree(root);
+  for (const item of pending) console.log(`… 残り: ${item}`);
   for (const problem of problems) console.error(`✗ ${problem}`);
   if (problems.length > 0) process.exit(1);
   if (!flag) console.log("✓ 経緯・仕様・テストの対応");

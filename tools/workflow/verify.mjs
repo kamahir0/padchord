@@ -15,4 +15,5 @@ for (const command of commands) {
     process.exit(1);
   }
   console.log(`✓ ${command}`);
+  for (const line of stdout.split("\n")) if (line.startsWith("… 残り")) console.log(`  ${line}`);
 }
