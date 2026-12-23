@@ -69,3 +69,7 @@ npm run verify                 # 経緯・仕様・テストの検査と自動�
 ```bash
 git tag v<版> && git push origin main v<版>
 ```
+
+## ライセンス
+
+[MIT](LICENSE)。組み込んだライブラリのライセンスは、インストール先の `THIRD-PARTY-LICENSES.txt` にある。
