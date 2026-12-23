@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-use padbar_core::{ChordRecorder, Key, Recorded};
+use padbar_core::{Chord, ChordRecorder, Key, Recorded};
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
@@ -12,43 +12,58 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
 };
 
-/// 押したキーが離されるのを待つ長さ。半角/全角のように、離したことが届かないキーがある。
+/// 押したキーが離されるのを待つ長さ。離したことを取りこぼしても、キーボードを返せるようにする。
 const RELEASE_WAIT: Duration = Duration::from_secs(2);
 
 thread_local! {
     static RECORDER: RefCell<Option<ChordRecorder>> = const { RefCell::new(None) };
 }
 
+/// 常駐が送ったキーに付ける印。登録中にパッドを操作しても、そのキーを登録しないために見分ける。
+// 経緯: bind-any-key / テスト: pad_input_is_not_registered_while_capturing
+pub const SENT_BY_DAEMON: usize = 0x5061_6442;
+
 /// 次に押されるキーの組み合わせを1つ受け取る。`cancelled` が true を返したらやめる。
+/// 送れないキーが押されたら `unsupported` を呼び、続けて待つ。
 ///
 /// 受け取るキーは、ほかのプログラムには渡さない。普通に画面で受け取ろうとすると、
 /// Win+Alt+R を押した瞬間に Game Bar が録画を始めてしまい、画面には届かない。
 ///
 /// 終わるまでキーボード全体が効かなくなる。別のウィンドウに移ったら、呼ぶ側が必ずやめさせること。
 // 経緯: bind-any-key / テスト: keys_are_captured_without_reaching_other_programs
-pub fn capture_keys(cancelled: impl Fn() -> bool) -> Recorded {
+pub fn capture_keys(cancelled: impl Fn() -> bool, unsupported: impl Fn()) -> Option<Chord> {
+    // フックを入れてから、押されているキーを調べる。逆だと、間に押されたキーを見落とし、
+    // 押したことは伝わったのに離したことを隠して、押されたままにしてしまう。
+    // 経緯: bind-any-key / テスト: keys_held_before_recording_are_ignored
+    let _hook = Hook::install()?;
     // SAFETY: 引数は番号だけ。最上位のビットが「今押されている」を表す。
     let held = (1..=0xFE).filter(|&code| unsafe { GetAsyncKeyState(code.into()) } < 0).collect();
     RECORDER.set(Some(ChordRecorder::new(held)));
-    let Some(_hook) = Hook::install() else { return Recorded::Cancelled };
 
     let mut recorded_at = None;
     loop {
         wait_for_input();
-        let (finished, recorded) = RECORDER.with_borrow(|recorder| {
-            recorder.as_ref().map_or((None, None), |recorder| (recorder.finished(), recorder.recorded()))
+        let (recorded, finished, rejected) = RECORDER.with_borrow(|recorder| {
+            recorder.as_ref().map_or((None, false, false), |recorder| {
+                (recorder.recorded(), recorder.finished().is_some(), recorder.rejected())
+            })
         });
-        if let Some(finished) = finished {
-            return finished;
+        if rejected {
+            unsupported();
         }
-        if let Some(recorded) = recorded {
-            let since = *recorded_at.get_or_insert_with(Instant::now);
-            if since.elapsed() > RELEASE_WAIT {
-                return recorded;
+        let stop = cancelled();
+        match recorded {
+            None if stop => return None,
+            None => {}
+            Some(recorded) => {
+                let since = *recorded_at.get_or_insert_with(Instant::now);
+                if finished || stop || since.elapsed() > RELEASE_WAIT {
+                    return match recorded {
+                        Recorded::Chord(chord) => Some(chord),
+                        Recorded::Cancelled => None,
+                    };
+                }
             }
-        }
-        if cancelled() {
-            return Recorded::Cancelled;
         }
     }
 }
@@ -111,9 +126,11 @@ unsafe extern "system" fn on_key(code: i32, message: WPARAM, data: LPARAM) -> LR
         // SAFETY: HC_ACTION のとき、`data` は KBDLLHOOKSTRUCT を指すと決まっている。
         let key = unsafe { &*(data as *const KBDLLHOOKSTRUCT) };
         let down = matches!(message as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-        let hide = RECORDER.with_borrow_mut(|recorder| {
-            recorder.as_mut().is_some_and(|recorder| recorder.key(key.vkCode as u8, down))
-        });
+        let ours = key.dwExtraInfo == SENT_BY_DAEMON;
+        let hide = !ours
+            && RECORDER.with_borrow_mut(|recorder| {
+                recorder.as_mut().is_some_and(|recorder| recorder.key(key.vkCode as u8, down))
+            });
         if hide {
             return 1;
         }

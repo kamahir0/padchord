@@ -9,6 +9,8 @@ pub struct Snapshot {
     buttons: Vec<Button>,
     /// 「押しながら」とそろっていて、常駐がキーを送るボタン。
     fired: Vec<Button>,
+    /// キーの登録中に、送れないキーが押された。
+    unsupported_key: bool,
 }
 
 #[cfg(windows)]
@@ -20,7 +22,7 @@ mod windows {
     use std::process::Command;
     use std::time::{Duration, Instant};
 
-    use padbar_core::{Config, Key, Recorded};
+    use padbar_core::{Chord, Config, Key};
     use padbar_settings::PadView;
     use padbar_win::{XInput, capture_keys, daemon_is_running, is_foreground, symbol};
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
@@ -40,7 +42,7 @@ mod windows {
             Monitor { xinput: XInput::load(), pads: PadView::default() }
         }
 
-        pub fn snapshot(&mut self, config: &Config) -> Snapshot {
+        pub fn snapshot(&mut self, config: &Config, unsupported_key: bool) -> Snapshot {
             if let Some(xinput) = &self.xinput {
                 self.pads.update(config, Instant::now(), |slot| xinput.read(slot));
             }
@@ -49,21 +51,21 @@ mod windows {
                 pad_connected: self.pads.is_connected(),
                 buttons: self.pads.buttons(),
                 fired: self.pads.fired().to_vec(),
+                unsupported_key,
             }
         }
     }
 
-    /// 次に押されるキーを受け取る。別のウィンドウに移るか、しばらく押されなければやめる。
+    /// 次に押されるキーを受け取る。別のウィンドウに移るか、時間がたてばやめる。
     ///
     /// 受け取る間はキーボード全体が効かないので、離席や切り替えでそのままにしない。
     // 経緯: bind-any-key / 手動: M7
-    pub fn record_keys(cancelled: impl Fn() -> bool + Send) -> Recorded {
+    pub fn record_keys(cancelled: impl Fn() -> bool + Send, unsupported: impl Fn() + Send) -> Option<Chord> {
         const TIME_LIMIT: Duration = Duration::from_secs(15);
         let started = Instant::now();
         let stop = move || cancelled() || !is_foreground() || started.elapsed() > TIME_LIMIT;
         // フックは入れたスレッドで受け取るので、画面の動きに左右されない専用のスレッドを使う。
-        std::thread::scope(|scope| scope.spawn(move || capture_keys(stop)).join())
-            .unwrap_or(Recorded::Cancelled)
+        std::thread::scope(|scope| scope.spawn(move || capture_keys(stop, unsupported)).join()).ok().flatten()
     }
 
     pub fn symbols() -> Vec<(String, char)> {
@@ -100,7 +102,7 @@ mod windows {
 /// Mac で画面だけを確かめるための代わり。
 #[cfg(not(windows))]
 mod stand_in {
-    use padbar_core::{Config, Recorded};
+    use padbar_core::{Chord, Config};
 
     use super::Snapshot;
 
@@ -111,13 +113,22 @@ mod stand_in {
             Monitor
         }
 
-        pub fn snapshot(&mut self, _config: &Config) -> Snapshot {
-            Snapshot { daemon_running: false, pad_connected: false, buttons: Vec::new(), fired: Vec::new() }
+        pub fn snapshot(&mut self, _config: &Config, unsupported_key: bool) -> Snapshot {
+            Snapshot {
+                daemon_running: false,
+                pad_connected: false,
+                buttons: Vec::new(),
+                fired: Vec::new(),
+                unsupported_key,
+            }
         }
     }
 
-    pub fn record_keys(_cancelled: impl Fn() -> bool + Send) -> Recorded {
-        Recorded::Cancelled
+    pub fn record_keys(
+        _cancelled: impl Fn() -> bool + Send,
+        _unsupported: impl Fn() + Send,
+    ) -> Option<Chord> {
+        None
     }
 
     pub fn symbols() -> Vec<(String, char)> {

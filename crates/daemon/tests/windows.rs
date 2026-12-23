@@ -4,8 +4,9 @@
 
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
-use std::thread::sleep;
+use std::thread::{sleep, spawn};
 use std::time::{Duration, Instant};
 
 use padbar_core::{Binding, Button, Chord, Config, Hold};
@@ -175,6 +176,20 @@ fn changed_settings_apply_without_restart() {
     desk.pad(BACK, 0);
     desk.pad(BACK | X, 0);
     assert_eq!(desk.received(), [CTRL_SHIFT_F12], "{}", desk.log());
+}
+
+#[test]
+fn pad_input_is_not_registered_while_capturing() {
+    static CANCELLED: AtomicBool = AtomicBool::new(false);
+    let mut desk = Desk::new("capturing");
+    desk.start();
+    let capture = spawn(|| padbar_win::capture_keys(|| CANCELLED.load(Ordering::Relaxed), || ()));
+    sleep(Duration::from_millis(300));
+    desk.pad(BACK, 0);
+    desk.pad(BACK | LB, 0);
+    assert_eq!(desk.received(), [SCREENSHOT], "{}", desk.log());
+    CANCELLED.store(true, Ordering::Relaxed);
+    assert_eq!(capture.join().unwrap(), None);
 }
 
 #[test]

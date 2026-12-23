@@ -14,7 +14,7 @@ impl Key {
 
     /// 修飾キーと組み合わせて送れるキー。送れないものは None。
     ///
-    /// CapsLock や変換のように状態を切り替えるキーは、送った後に元へ戻せないので除く。
+    /// CapsLock や変換のように、その後の文字入力を変えてしまうキーは除く。
     pub fn new(code: u8) -> Option<Key> {
         name(code).map(|_| Key(code))
     }

@@ -71,7 +71,7 @@
 #### Scenario: キーを押して登録する
 
 - **WHEN** 「送るキー」を押してから、登録したいキーを押す
-- **THEN** 押したキーの組み合わせが、その行に保存される
+- **THEN** 押したキーの組み合わせが、その行に保存される。直後なら取り消せる
 - **検証**: 自動 pressing_keys_registers_them
 - **検証**: 自動 recorder_reads_modifiers_and_one_key
 
@@ -90,16 +90,24 @@
 
 #### Scenario: 登録をやめる
 
-- **WHEN** 登録中に `Esc` を押す、または別のウィンドウに移る
+- **WHEN** 登録中に `Esc` を押す、画面のどこかを押す、別のウィンドウに移る、または15秒たつ
 - **THEN** 割り当ては変わらず、キーボードは元どおり使える
 - **検証**: 自動 cancelling_keeps_the_binding
 - **検証**: 自動 keyboard_works_again_after_capturing
+- **検証**: 手動 M7
+
+#### Scenario: 登録中にパッドを操作する
+
+- **WHEN** 登録中に、割り当て済みの同時押しをする
+- **THEN** 常駐が送ったキーは登録されず、登録は続く
+- **検証**: 自動 pad_input_is_not_registered_while_capturing
 
 #### Scenario: 登録できないキーを押す
 
 - **WHEN** 登録中に CapsLock や音量のキーを押す
-- **THEN** 割り当ては変えず、使えないキーだと伝える
+- **THEN** 割り当ては変えず、使えないキーだと伝える。そのまま続けて、別のキーを登録できる
 - **検証**: 自動 unsupported_key_is_explained
+- **検証**: 自動 unsupported_key_does_not_end_the_recording
 
 #### Scenario: 割り当てを足す
 
@@ -112,6 +120,7 @@
 - **WHEN** 行を消す
 - **THEN** その割り当てだけがなくなる。直後なら取り消せる
 - **検証**: 自動 binding_can_be_removed_and_restored
+- **検証**: 自動 double_click_removes_only_one_row
 
 ### Requirement: 直前30秒録画の前提を案内する
 
@@ -139,5 +148,5 @@ Game Bar の初期設定のキーには、何が起きるかを添えなけれ�
 #### Scenario: 自分で決めたキーを見る
 
 - **WHEN** Game Bar の初期設定にないキーの行を見る
-- **THEN** 何が起きるかを決めつけず、受け手の側での登録が要ることを伝える
+- **THEN** 何が起きるかを決めつけず、Game Bar の側での割り当てで決まることを伝える
 - **検証**: 自動 known_keys_are_explained

@@ -28,16 +28,17 @@ const withBinding = (index, changed) => ({
 async function open({ config = DEFAULTS, broken = false, snapshot = {} } = {}) {
   const { document, Event, MouseEvent } = new JSDOM(html, { pretendToBeVisual: true }).window;
   const calls = [];
-  const state = { daemon_running: true, pad_connected: true, buttons: [], fired: [], ...snapshot };
+  const state = { daemon_running: true, pad_connected: true, buttons: [], fired: [], unsupported_key: false, ...snapshot };
   /** 登録の待ち受けに、押されたキーを順に渡す。 */
   let press;
   const invoke = async (command, args) => {
     calls.push([command, args]);
     if (command === "load") return { config: structuredClone(config), broken };
     if (command === "snapshot") return state;
-    if (command === "symbols") return { oem_3: "@" };
+    if (command === "symbols") return { oem_3: "@", oem_5: "\\", oem_102: "\\" };
     if (command === "record_keys") return new Promise((resolve) => (press = resolve));
-    if (command === "cancel_recording") press({ kind: "cancelled" });
+    // 本物も、フックを外してから答えるまでに少しかかる。
+    if (command === "cancel_recording") setTimeout(() => press(null), 50);
     if (command === "save") {
       const buttons = args.config.bindings.map(({ button }) => button);
       const button = buttons.find((value, index) => buttons.indexOf(value) !== index);
@@ -70,18 +71,23 @@ async function open({ config = DEFAULTS, broken = false, snapshot = {} } = {}) {
       await running.saved();
     },
     /** 押されたキーを Rust 側から返す。 */
-    async press(result) {
-      press(result);
+    async press(keys) {
+      press(keys);
       await new Promise((resolve) => setTimeout(resolve));
       await running.saved();
     },
-    /** マウスで押す。 */
-    async click(element) {
-      element.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    /** マウスで押す。`times` が 2 ならダブルクリック。 */
+    async click(element, times = 1) {
+      for (let detail = 1; detail <= times; detail++) {
+        if (detail > 1) await new Promise((resolve) => setTimeout(resolve, 100));
+        element.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+        element.dispatchEvent(new MouseEvent("click", { bubbles: true, detail }));
+      }
       await new Promise((resolve) => setTimeout(resolve));
-      element.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
       await running.saved();
     },
+    /** ダブルクリックとみなされなくなるまで待つ。 */
+    pause: () => new Promise((resolve) => setTimeout(resolve, 450)),
     saves: () => calls.filter(([command]) => command === "save").map(([, args]) => args.config),
     last: (command) => calls.findLast(([name]) => name === command)[1],
     called: (command) => calls.some(([name]) => name === command),
@@ -120,7 +126,14 @@ test("known_keys_are_explained", async () => {
   assert.equal(screen.row(0).meaning(), "スクショ（Game Bar の初期設定）");
   assert.equal(screen.row(1).meaning(), "録画の開始 / 停止（Game Bar の初期設定）");
   assert.equal(screen.row(2).chord(), "Ctrl + Shift + @");
-  assert.match(screen.row(2).meaning(), /「ショートカット」に同じキーを登録すると使えます/);
+  assert.equal(screen.row(2).meaning(), "Game Bar でこのキーに割り当てた動作が動きます。");
+});
+
+test("keys_with_the_same_symbol_are_told_apart", async () => {
+  const bindings = [{ button: "lb", keys: "oem_5" }, { button: "rb", keys: "oem_102" }];
+  const screen = await open({ config: { ...DEFAULTS, bindings } });
+  assert.equal(screen.row(0).chord(), "\\");
+  assert.equal(screen.row(1).chord(), "ろ");
 });
 
 test("changing_a_button_saves_immediately", async () => {
@@ -135,32 +148,65 @@ test("pressing_keys_registers_them", async () => {
   await screen.click(screen.row(0).keys);
   assert.equal(screen.row(0).chord(), "キーを押してください…");
   assert.equal(screen.saves().length, 0);
-  await screen.press({ kind: "chord", keys: "ctrl+shift+f9" });
+  await screen.press("ctrl+shift+f9");
   assert.equal(screen.row(0).chord(), "Ctrl + Shift + F9");
   assert.deepEqual(screen.saves(), [withBinding(0, { keys: "ctrl+shift+f9" })]);
+  // 前のキーを覚えていなくても戻せる。
+  await screen.click(screen.$("undo"));
+  assert.deepEqual(screen.saves().at(-1), DEFAULTS);
+  assert.equal(screen.document.activeElement, screen.row(0).keys);
 });
 
 test("cancelling_keeps_the_binding", async () => {
   const screen = await open({ broken: true });
   await screen.click(screen.row(0).keys);
-  await screen.press({ kind: "cancelled" });
+  await screen.press(null);
   assert.equal(screen.row(0).chord(), "Win + Alt + PrtScn");
+  assert.equal(screen.$("saved").textContent, "キーの登録をやめました");
   // 登録中の行をもう一度押すのも、やめる操作。離したときに始め直さない。
   await screen.click(screen.row(0).keys);
+  await screen.pause();
   await screen.click(screen.row(0).keys);
+  await screen.settle();
   assert.ok(screen.called("cancel_recording"));
   assert.equal(screen.row(0).chord(), "Win + Alt + PrtScn");
   // 何も変えていないので、読めなかったファイルを上書きしない。
   assert.equal(screen.saves().length, 0);
 });
 
+test("another_row_can_be_recorded_right_away", async () => {
+  const screen = await open();
+  await screen.click(screen.row(0).keys);
+  await screen.pause();
+  await screen.click(screen.row(1).keys);
+  await screen.settle();
+  assert.equal(screen.row(0).chord(), "Win + Alt + PrtScn");
+  assert.equal(screen.row(1).chord(), "キーを押してください…");
+  await screen.press("f9");
+  assert.deepEqual(screen.saves(), [withBinding(1, { keys: "f9" })]);
+});
+
+test("double_click_keeps_recording", async () => {
+  const screen = await open();
+  await screen.click(screen.row(0).keys, 2);
+  await screen.settle();
+  assert.equal(screen.row(0).chord(), "キーを押してください…");
+  await screen.press("f9");
+  await screen.click(screen.$("add"), 2);
+  await screen.settle();
+  assert.equal(screen.row(3).chord(), "キーを押してください…");
+  assert.equal(screen.row(4), undefined);
+});
+
 test("unsupported_key_is_explained", async () => {
   const screen = await open();
   await screen.click(screen.row(0).keys);
-  await screen.press({ kind: "unsupported" });
+  screen.state.unsupported_key = true;
+  await screen.settle();
   assert.match(screen.row(0).problem.textContent, /そのキーは使えません/);
   assert.equal(screen.row(0).chord(), "キーを押してください…");
-  await screen.press({ kind: "chord", keys: "f9" });
+  screen.state.unsupported_key = false;
+  await screen.press("f9");
   assert.equal(screen.row(0).problem.hidden, true);
   assert.equal(screen.saves().at(-1).bindings[0].keys, "f9");
 });
@@ -170,16 +216,31 @@ test("binding_can_be_added", async () => {
   await screen.click(screen.$("add"));
   assert.equal(screen.row(3).button.value, "lt", "まだ使っていないボタン");
   assert.equal(screen.document.activeElement, screen.row(3).keys);
-  await screen.press({ kind: "chord", keys: "win+alt+m" });
+  await screen.press("win+alt+m");
   const added = { button: "lt", keys: "win+alt+m" };
   assert.deepEqual(screen.saves(), [{ ...DEFAULTS, bindings: [...DEFAULTS.bindings, added] }]);
+  await screen.click(screen.$("undo"));
+  assert.equal(screen.row(3), undefined);
+});
+
+test("giving_up_an_added_row_leaves_nothing_behind", async () => {
+  const screen = await open();
+  await screen.click(screen.$("add"));
+  await screen.press(null);
+  assert.equal(screen.row(3), undefined);
+  assert.equal(screen.document.activeElement, screen.$("add"));
+  assert.equal(screen.saves().length, 0);
 });
 
 test("row_without_keys_is_not_saved", async () => {
   const screen = await open();
   await screen.click(screen.$("add"));
-  await screen.press({ kind: "cancelled" });
+  await screen.pause();
+  // 先にボタンを選び直す人のために、行の中を押したときは行を残す。
+  await screen.click(screen.row(3).button);
+  await screen.settle();
   assert.equal(screen.row(3).chord(), "キーを登録");
+  assert.equal(screen.$("saved").textContent, "");
   assert.match(screen.row(3).meaning(), /登録するまで、このボタンは動きません/);
   await screen.choose(3, "x");
   await screen.choose(0, "a");
@@ -200,6 +261,12 @@ test("binding_can_be_removed_and_restored", async () => {
   assert.equal(screen.$("undo").hidden, true);
 });
 
+test("double_click_removes_only_one_row", async () => {
+  const screen = await open();
+  await screen.click(screen.row(0).remove, 2);
+  assert.deepEqual(screen.saves().at(-1).bindings, DEFAULTS.bindings.slice(1));
+});
+
 test("last_binding_can_be_removed", async () => {
   const screen = await open({ config: { ...DEFAULTS, bindings: DEFAULTS.bindings.slice(0, 1) } });
   await screen.click(screen.row(0).remove);
@@ -211,7 +278,7 @@ test("removing_a_row_while_recording_discards_the_keys", async () => {
   const screen = await open();
   await screen.click(screen.row(0).keys);
   screen.row(0).remove.click();
-  await screen.press({ kind: "chord", keys: "f9" });
+  await screen.press("f9");
   assert.deepEqual(screen.saves().at(-1).bindings, DEFAULTS.bindings.slice(1));
 });
 

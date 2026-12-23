@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{JoinHandle, sleep, spawn};
 use std::time::Duration;
 
-use padbar_core::{Chord, Key, KeyStep, Recorded, key_steps};
+use padbar_core::{Chord, Key, KeyStep, key_steps};
 use padbar_win::{capture_keys, symbol};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_WIN,
@@ -38,9 +38,9 @@ fn type_keys(keys: &str) {
     sleep(Duration::from_millis(100));
 }
 
-fn start_capture() -> JoinHandle<Recorded> {
+fn start_capture() -> JoinHandle<Option<Chord>> {
     CANCELLED.store(false, Ordering::Relaxed);
-    let capture = spawn(|| capture_keys(|| CANCELLED.load(Ordering::Relaxed)));
+    let capture = spawn(|| capture_keys(|| CANCELLED.load(Ordering::Relaxed), || ()));
     sleep(Duration::from_millis(300));
     capture
 }
@@ -75,7 +75,7 @@ fn keys_are_captured_without_reaching_other_programs() {
     let game_bar = GameBar::start();
     let capture = start_capture();
     type_keys("win+alt+r");
-    assert_eq!(capture.join().unwrap(), Recorded::Chord(Chord::parse("win+alt+r").unwrap()));
+    assert_eq!(capture.join().unwrap(), Chord::parse("win+alt+r"));
     assert_eq!(game_bar.reactions(), 0);
     let held: Vec<i32> = (1..=0xFE).filter(|&key| unsafe { GetAsyncKeyState(key) } < 0).collect();
     assert_eq!(held, []);
@@ -86,7 +86,7 @@ fn keyboard_works_again_after_capturing() {
     let game_bar = GameBar::start();
     let capture = start_capture();
     type_keys("escape");
-    assert_eq!(capture.join().unwrap(), Recorded::Cancelled);
+    assert_eq!(capture.join().unwrap(), None);
     type_keys("win+alt+r");
     assert_eq!(game_bar.reactions(), 1);
 
@@ -94,7 +94,7 @@ fn keyboard_works_again_after_capturing() {
     let capture = start_capture();
     send(0x5B, false);
     CANCELLED.store(true, Ordering::Relaxed);
-    assert_eq!(capture.join().unwrap(), Recorded::Cancelled);
+    assert_eq!(capture.join().unwrap(), None);
     send(0x5B, true);
     type_keys("win+alt+r");
     assert_eq!(game_bar.reactions(), 1);

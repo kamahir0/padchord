@@ -10,7 +10,7 @@ mod instance;
 mod xinput;
 
 #[cfg(windows)]
-pub use capture::{capture_keys, is_foreground, symbol};
+pub use capture::{SENT_BY_DAEMON, capture_keys, is_foreground, symbol};
 #[cfg(windows)]
 pub use elevation::is_elevated;
 #[cfg(windows)]

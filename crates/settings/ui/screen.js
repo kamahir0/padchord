@@ -36,6 +36,7 @@ const DEFAULTS = {
 const ASSIGNABLE = Object.keys(BUTTON_LABELS).filter((button) => !HOLD_ONLY.includes(button));
 const POLL_MS = 50;
 const START_TIMEOUT_MS = 6000;
+const DOUBLE_CLICK_MS = 400;
 const STOPPED_TEXT = "PadBar が止まっているので、パッドを操作しても反応しません。";
 
 /** 今の様子ごとの見出しと、押しても動かないときの理由。 */
@@ -60,9 +61,13 @@ export async function start(document, invoke) {
   let undo = null;
   /** 2つの行で使っていて、保存できないボタン。 */
   let conflict = null;
-  /** キーを登録している行と、送れないキーを押したか。 */
+  /** キーを登録している行と、始めた時刻、送れないキーを押したか。 */
   let recording = null;
+  let recordingSince = 0;
   let unusable = false;
+  let recordings = Promise.resolve();
+  /** 登録中の行の中を押してやめた。ボタンを選び直すところなので、行を残す。 */
+  let stayedInRow = false;
   /** 登録をやめるために押したので、続く click では始め直さない。 */
   let stoppedByPress = false;
   let startRequestedAt = null;
@@ -100,9 +105,13 @@ export async function start(document, invoke) {
     part(".keys").addEventListener("click", (event) => {
       const stopped = stoppedByPress && event.detail > 0;
       stoppedByPress = false;
-      if (!stopped) record(draft.bindings[index]);
+      if (!stopped && draft.bindings[index] !== recording) record(draft.bindings[index]);
     });
-    part(".remove").addEventListener("click", () => remove(index));
+    part(".remove").addEventListener("click", (event) => {
+      // ダブルクリックの2回目は、詰めて上がってきた次の行に当たる。
+      // 経緯: bind-any-key / テスト: double_click_removes_only_one_row
+      if (event.detail <= 1) remove(index);
+    });
     part(".link").addEventListener("click", () => invoke("open_capture_settings"));
     $("bindings").append(row);
   }
@@ -122,7 +131,7 @@ export async function start(document, invoke) {
     row.querySelector(".replay").hidden = waiting || keys !== REPLAY_KEYS;
     const meaning = row.querySelector(".meaning");
     const known = GAME_BAR_KEYS[keys];
-    let explanation = "Game Bar の「ショートカット」に同じキーを登録すると使えます。";
+    let explanation = "Game Bar でこのキーに割り当てた動作が動きます。";
     if (waiting) explanation = "キーボードで、送りたいキーを押してください。Esc を押すとやめます。";
     else if (!keys) explanation = "キーを登録するまで、このボタンは動きません。";
     else if (known) explanation = `${known}（Game Bar の初期設定）`;
@@ -142,7 +151,7 @@ export async function start(document, invoke) {
     $("enabled").checked = draft.enabled;
     $("hold").value = draft.hold;
     $("guide-note").hidden = draft.hold !== "guide";
-    say("how", `${BUTTON_LABELS[draft.hold]} を押したまま、下のボタンを押すと、右のキーを送ります。`);
+    say("how", `${BUTTON_LABELS[draft.hold]} を押したまま、下のボタンを押すと、その行のキーを送ります。`);
     while (rows().length > draft.bindings.length) rows().at(-1).remove();
     while (rows().length < draft.bindings.length) addRow();
     draft.bindings.forEach((binding, index) => showBinding(rows()[index], binding));
@@ -184,9 +193,9 @@ export async function start(document, invoke) {
     return save();
   }
 
-  /** 消したり戻したりした直後だけ、元に戻せるようにする。 */
-  function replace(next, message, focusAfterUndo) {
-    undo = { draft, focus: focusAfterUndo };
+  /** 画面だけでは元に戻しにくい変更の直後に、取り消せるようにする。 */
+  function replace(next, message, focusAfterUndo, before = draft) {
+    undo = { draft: before, focus: focusAfterUndo };
     draft = next;
     showDraft();
     return save(registered, message);
@@ -204,23 +213,43 @@ export async function start(document, invoke) {
     (rows()[Math.min(index, rows().length - 1)]?.querySelector(".remove") ?? $("add")).focus();
   }
 
-  /** 次に押されたキーを、その行で送るキーにする。 */
-  async function record(binding) {
-    if (recording) return;
+  /** 次に押されたキーを、その行で送るキーにする。前の登録が終わってから始める。 */
+  function record(binding) {
+    recordings = recordings.then(() => recordNow(binding));
+  }
+
+  async function recordNow(binding) {
+    const row = () => rows()[draft.bindings.indexOf(binding)];
+    if (!row()) return;
+    undo = null;
     recording = binding;
-    let result;
-    do {
-      showDraft();
-      result = await invoke("record_keys").catch(() => ({ kind: "cancelled" }));
-      unusable = result.kind === "unsupported";
-    } while (unusable);
+    recordingSince = Date.now();
+    unusable = false;
+    stayedInRow = false;
+    showDraft();
+    row().querySelector(".keys").focus();
+    const keys = await invoke("record_keys").catch(() => null);
     recording = null;
     // 待っている間に、行を消した、または初期設定に戻したときは、押されたキーを使わない。
-    const kept = draft.bindings.includes(binding);
-    if (kept && result.kind === "chord") return change(() => (binding.keys = result.keys));
-    if (kept && !conflict) {
-      $("saved").textContent = "キーの登録をやめました";
-      $("saved").classList.remove("failed");
+    if (!row()) return showDraft();
+
+    const others = draft.bindings.filter((other) => other !== binding);
+    if (keys) {
+      const index = draft.bindings.indexOf(binding);
+      const next = { ...draft, bindings: draft.bindings.with(index, { ...binding, keys }) };
+      // 足したばかりの行なら、取り消すと行ごとなくなる。
+      const before = binding.keys ? draft : { ...draft, bindings: others };
+      return replace(next, "保存しました", () => rows()[index]?.querySelector(".keys") ?? $("add"), before);
+    }
+    if (!stayedInRow) {
+      if (!conflict) {
+        $("saved").textContent = "キーの登録をやめました";
+        $("saved").classList.remove("failed");
+      }
+      if (!binding.keys) {
+        if (row().contains(document.activeElement)) $("add").focus();
+        draft.bindings = others;
+      }
     }
     showDraft();
   }
@@ -232,19 +261,24 @@ export async function start(document, invoke) {
     save(() => ({ ...applied, enabled: draft.enabled }));
   });
   $("hold").addEventListener("change", (event) => change(() => (draft.hold = event.target.value)));
-  $("add").addEventListener("click", () => {
+  $("add").addEventListener("click", (event) => {
+    if (event.detail > 1) return;
     const binding = { button: unusedButton(), keys: null };
-    undo = null;
     draft.bindings.push(binding);
+    showDraft();
     record(binding);
-    rows().at(-1).querySelector(".keys").focus();
   });
   // 登録中はキーボードが使えないので、マウスで画面のどこかを押せばやめられるようにする。
   document.addEventListener(
     "pointerdown",
     ({ target }) => {
-      stoppedByPress = recording !== null && target.closest(".keys.waiting") !== null;
-      if (recording) invoke("cancel_recording");
+      stoppedByPress = false;
+      // 始めるために押したのがダブルクリックだったときは、続ける。
+      if (!recording || Date.now() - recordingSince < DOUBLE_CLICK_MS) return;
+      const row = target.closest(".binding");
+      stayedInRow = row !== null && row === rows()[draft.bindings.indexOf(recording)];
+      stoppedByPress = target.closest(".keys.waiting") !== null;
+      invoke("cancel_recording");
     },
     true,
   );
@@ -269,12 +303,16 @@ export async function start(document, invoke) {
     invoke("start_daemon");
   });
 
-  function showSnapshot({ daemon_running: running, pad_connected: connected, buttons, fired }) {
+  function showSnapshot({ daemon_running: running, pad_connected: connected, buttons, fired, unsupported_key: unsupported }) {
     const state = !running ? "stopped" : !applied.enabled ? "paused" : !connected ? "waiting" : "running";
     document.body.dataset.state = state;
     say("daemon-status", STATES[state].headline);
     say("pad-status", connected ? "パッド: つながっています" : "パッド: つながっていません");
     showStopped(running);
+    if (recording && unsupported && !unusable) {
+      unusable = true;
+      showDraft();
+    }
 
     const works = state === "running";
     const sent = applied.bindings.filter(({ button }) => fired.includes(button));
@@ -312,6 +350,8 @@ export async function start(document, invoke) {
   }
 
   const [loaded, symbols] = await Promise.all([invoke("load"), invoke("symbols")]);
+  // 日本語配列では、「¥」と「ろ」のキーがどちらも \ を返す。
+  if (symbols.oem_102 && symbols.oem_102 === symbols.oem_5) symbols.oem_102 = "ろ";
   draft = loaded.config;
   applied = structuredClone(draft);
   $("broken").hidden = !loaded.broken;

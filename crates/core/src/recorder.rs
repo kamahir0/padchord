@@ -1,16 +1,11 @@
-use serde::Serialize;
-
 use crate::{Chord, Key};
 
 const ESCAPE: u8 = 0x1B;
 
 /// 登録のために押されたキーの読み取り結果。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase", tag = "kind", content = "keys")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Recorded {
     Chord(Chord),
-    /// 送れないキーが押された。
-    Unsupported,
     Cancelled,
 }
 
@@ -22,12 +17,22 @@ pub struct ChordRecorder {
     // 経緯: bind-any-key / テスト: keys_held_before_recording_are_ignored
     ignored: Vec<u8>,
     held: Vec<u8>,
+    /// 送れないキー。`held` に入れると、離したことが届かない半角/全角などで終われなくなる。
+    // 経緯: bind-any-key / テスト: unsupported_key_does_not_end_the_recording
+    unsupported: Vec<u8>,
+    rejected: bool,
     recorded: Option<Recorded>,
 }
 
 impl ChordRecorder {
     pub fn new(already_held: Vec<u8>) -> Self {
-        ChordRecorder { ignored: already_held, held: Vec::new(), recorded: None }
+        ChordRecorder {
+            ignored: already_held,
+            held: Vec::new(),
+            unsupported: Vec::new(),
+            rejected: false,
+            recorded: None,
+        }
     }
 
     /// キーの上げ下げを受け取り、ほかのプログラムから隠すべきかを返す。
@@ -40,22 +45,26 @@ impl ChordRecorder {
             return down;
         }
         if !down {
-            let ours = self.held.contains(&code);
+            let ours = self.held.contains(&code) || self.unsupported.contains(&code);
             self.held.retain(|&other| other != code);
+            self.unsupported.retain(|&other| other != code);
             return ours;
         }
-        if !self.held.contains(&code) {
-            self.held.push(code);
+        let key = Key::new(code);
+        let known = key.is_some() || is_modifier(code);
+        self.rejected |= !known;
+        let pressed = if known { &mut self.held } else { &mut self.unsupported };
+        if !pressed.contains(&code) {
+            pressed.push(code);
         }
-        if self.recorded.is_none() && !is_modifier(code) {
-            self.recorded = Some(self.read(code));
+        if self.recorded.is_none() {
+            self.recorded = key.map(|key| self.read(key));
         }
         true
     }
 
-    fn read(&self, code: u8) -> Recorded {
+    fn read(&self, key: Key) -> Recorded {
         let held = |codes: &[u8]| codes.iter().any(|code| self.held.contains(code));
-        let Some(key) = Key::new(code) else { return Recorded::Unsupported };
         let chord = Chord {
             win: held(&[0x5B, 0x5C]),
             ctrl: held(&[0x11, 0xA2, 0xA3]),
@@ -64,7 +73,7 @@ impl ChordRecorder {
             key,
         };
         let plain = !(chord.win || chord.ctrl || chord.alt || chord.shift);
-        if plain && code == ESCAPE { Recorded::Cancelled } else { Recorded::Chord(chord) }
+        if plain && key.code() == ESCAPE { Recorded::Cancelled } else { Recorded::Chord(chord) }
     }
 
     /// 読み取った結果。押したキーがすべて離されるまでは None。
@@ -72,6 +81,11 @@ impl ChordRecorder {
     /// 押したまま終えると、続けて届く入力が画面のボタンを押してしまう。
     pub fn finished(&self) -> Option<Recorded> {
         self.recorded.filter(|_| self.held.is_empty())
+    }
+
+    /// 送れないキーが押されたか。
+    pub fn rejected(&self) -> bool {
+        self.rejected
     }
 
     /// 離されるのを待たずに、読み取れた分を見る。

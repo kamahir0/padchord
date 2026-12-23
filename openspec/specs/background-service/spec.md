@@ -2,25 +2,9 @@
 
 ## Purpose
 
-管理者権限で静かに常駐し、パッドの操作を待つ。設定画面から変えた内容に追従し、決められたキーを送る以外のことはしない。
+管理者権限で静かに常駐し、パッドの操作を待つ。設定画面から変えた内容に追従し、管理者権限で動くことが PC の弱点にならないようにする。
 
 ## Requirements
-
-### Requirement: 送れるキーを限る
-
-設定で選べるキーは、Game Bar の既定のショートカットと `Ctrl+Shift+F1`〜`F12` だけでなければならない (MUST)。（根幹: C7）
-
-#### Scenario: 一覧にないキーを設定ファイルに書く
-
-- **WHEN** 設定ファイルに `Win+R` や `Ctrl+Shift+A` を書く
-- **THEN** 設定全体を無効とみなし、送らない
-- **検証**: 自動 only_listed_shortcuts_are_accepted
-
-#### Scenario: 知らない項目を設定ファイルに書く
-
-- **WHEN** 設定ファイルに、決められていない項目を書く
-- **THEN** 設定全体を無効とみなす
-- **検証**: 自動 unknown_settings_are_rejected
 
 ### Requirement: 設定の変更に追従する
 
@@ -82,3 +66,19 @@
 - **THEN** 中身にかかわらず無効とみなす
 - **検証**: 自動 oversized_settings_are_rejected
 - **検証**: 自動 oversized_file_is_not_read
+
+### Requirement: 1回の操作で送るのは1組のキーだけ
+
+1つのボタンに割り当てられるのは、修飾キーと、ほかのキー1つの組み合わせだけでなければならない (MUST)。文字列、連打、連続した操作を設定に書けてはならない (MUST NOT)。（根幹: C7）
+
+#### Scenario: 続けて打つキーを設定ファイルに書く
+
+- **WHEN** 設定ファイルに、修飾キーではないキーを2つ以上並べる、またはキーの一覧を書く
+- **THEN** 設定全体を無効とみなし、送らない
+- **検証**: 自動 only_single_chords_are_accepted
+
+#### Scenario: 知らない項目を設定ファイルに書く
+
+- **WHEN** 設定ファイルに、決められていない項目を書く
+- **THEN** 設定全体を無効とみなす
+- **検証**: 自動 unknown_settings_are_rejected

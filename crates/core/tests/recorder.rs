@@ -3,6 +3,7 @@ use padbar_core::{Chord, ChordRecorder, Recorded};
 const ENTER: u8 = 0x0D;
 const ESCAPE: u8 = 0x1B;
 const CAPS_LOCK: u8 = 0x14;
+const HANKAKU_ZENKAKU: u8 = 0xF3;
 const LEFT_WIN: u8 = 0x5B;
 const RIGHT_ALT: u8 = 0xA5;
 const R: u8 = 0x52;
@@ -32,13 +33,6 @@ fn recorder_reads_modifiers_and_one_key() {
     assert_eq!(recorder.finished(), None);
     release(&mut recorder, &[R]);
     assert_eq!(recorder.finished(), chord("win+alt+r"));
-}
-
-#[test]
-fn recorded_keys_reach_the_screen_in_the_expected_shape() {
-    let shape = |recorded| toml::to_string(&recorded).unwrap();
-    assert_eq!(shape(chord("win+alt+r").unwrap()), "kind = \"chord\"\nkeys = \"win+alt+r\"\n");
-    assert_eq!(shape(Recorded::Unsupported), "kind = \"unsupported\"\n");
 }
 
 #[test]
@@ -72,9 +66,16 @@ fn escape_alone_cancels() {
 }
 
 #[test]
-fn keys_that_cannot_be_sent_are_reported() {
+fn unsupported_key_does_not_end_the_recording() {
     let mut recorder = ChordRecorder::new(Vec::new());
-    press(&mut recorder, &[CAPS_LOCK]);
+    press(&mut recorder, &[LEFT_WIN, RIGHT_ALT]);
+    assert!(!recorder.rejected());
+    // 半角/全角のように、離したことが届かないキーもある。
+    press(&mut recorder, &[HANKAKU_ZENKAKU, CAPS_LOCK]);
     release(&mut recorder, &[CAPS_LOCK]);
-    assert_eq!(recorder.finished(), Some(Recorded::Unsupported));
+    assert!(recorder.rejected());
+    assert_eq!(recorder.recorded(), None);
+    press(&mut recorder, &[R]);
+    release(&mut recorder, &[R, RIGHT_ALT, LEFT_WIN]);
+    assert_eq!(recorder.finished(), chord("win+alt+r"));
 }
