@@ -23,9 +23,11 @@ VIAddVersionKey "LegalCopyright" ""
 !define MUI_ICON "..\crates\settings\icons\icon.ico"
 !define MUI_UNICON "..\crates\settings\icons\icon.ico"
 !define MUI_FINISHPAGE_TITLE "もう使えます"
-!define MUI_FINISHPAGE_TEXT "−（BACK）を押しながら$\r$\n    LB … スクショ$\r$\n    RB … 録画の開始 / 停止$\r$\n    RT … 直前30秒を保存$\r$\n$\r$\n次からは PC を起動するだけで使えます。ボタンは、スタートメニューの「PadBar」で変えられます。"
+; 説明が7行に収まるように書く。はみ出した分は切れて見えない。
+!define MUI_FINISHPAGE_TEXT_LARGE
+!define MUI_FINISHPAGE_TEXT "−（BACK）を押しながら$\r$\n    LB … スクショ$\r$\n    RB … 録画の開始 / 停止$\r$\n    RT … 直前30秒を保存$\r$\n$\r$\n次からは PC を起動するだけで使えます。"
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "設定画面を開く"
+!define MUI_FINISHPAGE_RUN_TEXT "設定画面を開く（試す・ボタンを変える）"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenSettings
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -45,8 +47,6 @@ VIAddVersionKey "LegalCopyright" ""
   StrCpy $INSTDIR "$PROGRAMFILES64\PadBar"
   SetShellVarContext all
   SetRegView 64
-  ; インストーラー自体は 32 ビットなので、そのままでは System32 の代わりに別のフォルダを見せられる。
-  ${DisableX64FSRedirection}
 !macroend
 
 Function .onInit
@@ -86,6 +86,10 @@ FunctionEnd
 !macroend
 
 Section
+  ; インストーラーは 32 ビットなので、そのままでは $SYSDIR の代わりに別のフォルダを見せられる。
+  ; 効くのは呼んだスレッドだけ。導入は .onInit と別のスレッドで動くので、ここで呼ぶ。
+  ; 経緯: add-pad-capture / テスト: installer_registers_and_removes_everything
+  ${DisableX64FSRedirection}
   !insertmacro StopAndRemoveFiles
 
   SetOutPath "$INSTDIR"
@@ -176,6 +180,7 @@ Function OpenSettings
 FunctionEnd
 
 Section Uninstall
+  ${DisableX64FSRedirection}
   ; 先に登録を消す。止めた常駐が動き直さないようにするため。
   nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /TN PadBar /F'
   Pop $0

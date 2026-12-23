@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -48,9 +48,12 @@ before(async () => {
   rmSync(record, { recursive: true, force: true });
   rmSync(app, { recursive: true, force: true });
   mkdirSync(join(record, "PadBar"), { recursive: true });
+  // 利用者と同じく画面ありで入れる。画面なし（/S）とは別のスレッドで動くので、更新のテストだけでは足りない。
   // 別の場所を指定されても、決めた場所に入れなければならない。
-  assert.equal(wine(PADBAR_SETUP, "/S", "/D=C:\\padbar-test\\elsewhere").status, 0);
+  spawn(WINE, [PADBAR_SETUP, "/D=C:\\padbar-test\\elsewhere"], { env, stdio: "ignore" });
   await until("常駐が動いている状態", () => starts() === 1);
+  await until("導入が終わった状態", () => wine("reg.exe", "query", UNINSTALL_KEY, "/v", "NoRepair").status === 0);
+  wine("taskkill.exe", "/F", "/IM", basename(PADBAR_SETUP));
 });
 
 after(stopEverything);
