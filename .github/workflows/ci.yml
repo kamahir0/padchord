@@ -18,6 +18,10 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      # 使い回すファイルを小さくする。公開する exe（release）には関わらない。
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,13 +30,17 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # 道具と、ライブラリのコンパイル結果を使い回す。このリポジトリのコードは毎回コンパイルし直される。
+      # main が読むのは main で作ったものだけなので、ほかの枝や PR の結果は公開するものに混ざらない。
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .toolchain/downloads
             .toolchain/cargo/registry/cache
             .toolchain/cargo/registry/index
-          key: toolchain-${{ hashFiles('scripts/setup-toolchain.sh', 'Cargo.lock') }}
+            target
+          key: build-${{ hashFiles('scripts/setup-toolchain.sh', '.cargo/config.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: build-${{ hashFiles('scripts/setup-toolchain.sh', '.cargo/config.toml') }}-
       - run: npm ci
       - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends libwebkit2gtk-4.1-dev
       - run: ./scripts/setup-toolchain.sh
