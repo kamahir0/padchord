@@ -1,0 +1,28 @@
+[package]
+name = "padbar-settings"
+description = "設定画面。通常権限で動き、閉じれば終わる"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "padbar_settings"
+
+[[bin]]
+name = "PadBar"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+padbar-core.workspace = true
+padbar-win.workspace = true
+serde.workspace = true
+tauri = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[lints]
+workspace = true

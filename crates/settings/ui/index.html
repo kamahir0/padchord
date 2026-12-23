@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PadBar</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="main.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="status" role="status">
+        <p id="daemon-status" class="headline">確認中…</p>
+        <p id="pad-status" class="note">&nbsp;</p>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="enabled" role="switch" />
+        <span>パッドで操作する</span>
+      </label>
+    </header>
+
+    <div id="stopped" class="notice" hidden>
+      <p id="stopped-text">常駐が止まっているので、パッドを操作しても反応しません。</p>
+      <button type="button" id="start">起動する</button>
+    </div>
+    <p id="broken" class="notice" hidden>
+      設定ファイルを読めなかったので、初期設定を表示しています。どれかを変えると、新しい設定で上書きします。
+    </p>
+
+    <main>
+      <div class="row hold">
+        <label for="hold">押しながら</label>
+        <select id="hold">
+          <option value="back">−（BACK）</option>
+          <option value="guide">HOME</option>
+        </select>
+        <p id="guide-note" class="note" hidden>
+          HOME を押したときに Game Bar が開く場合は、Windows の設定の「ゲーム」→「Game Bar」でオフにしてください。
+        </p>
+      </div>
+
+      <ul id="actions">
+        <li class="row" data-action="screenshot">
+          <label for="screenshot-button">スクショ</label>
+          <select id="screenshot-button"></select>
+          <p class="problem" id="screenshot-problem" hidden></p>
+        </li>
+        <li class="row" data-action="record">
+          <label for="record-button">録画の開始 / 停止</label>
+          <select id="record-button"></select>
+          <p class="problem" id="record-problem" hidden></p>
+        </li>
+        <li class="row" data-action="replay">
+          <label for="replay-button">直前30秒を保存</label>
+          <select id="replay-button"></select>
+          <p class="problem" id="replay-problem" hidden></p>
+          <p class="note" id="replay-note">
+            Windows の「バックグラウンド録画」がオンのときだけ保存されます。
+            <button type="button" class="link" id="open-capture-settings">Windows の設定を開く</button>
+          </p>
+        </li>
+      </ul>
+
+      <section class="tryout" aria-labelledby="tryout-title">
+        <h2 id="tryout-title">押してみる</h2>
+        <p id="pressed">パッドのボタンを押すと、ここに出ます。</p>
+      </section>
+
+      <details>
+        <summary>特定のゲームで効かないとき</summary>
+        <p class="note">
+          Windows キーを受け付けないゲームでは、送るキーを変えると効くことがあります。Game Bar（Win + G）の設定の「ショートカット」にも、同じキーを登録してください。
+        </p>
+        <div class="row"><label for="screenshot-shortcut">スクショ</label><select id="screenshot-shortcut"></select></div>
+        <div class="row"><label for="record-shortcut">録画の開始 / 停止</label><select id="record-shortcut"></select></div>
+        <div class="row"><label for="replay-shortcut">直前30秒を保存</label><select id="replay-shortcut"></select></div>
+      </details>
+    </main>
+
+    <footer>
+      <p id="saved" role="status"></p>
+      <button type="button" id="reset">初期設定に戻す</button>
+    </footer>
+  </body>
+</html>

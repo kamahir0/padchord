@@ -2,15 +2,19 @@
   "name": "padbar",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.20.0" },
+  "engines": {
+    "node": ">=22.20.0"
+  },
   "scripts": {
     "prepare": "git config core.hooksPath .githooks",
     "check": "node tools/workflow/check.mjs",
     "test:workflow": "node --test tools/workflow/*.test.mjs",
+    "test:screen": "node --test crates/settings/tests/*.test.mjs",
     "verify": "node tools/workflow/verify.mjs",
     "openspec": "OPENSPEC_TELEMETRY=0 openspec"
   },
   "devDependencies": {
-    "@fission-ai/openspec": "2.4.2"
+    "@fission-ai/openspec": "2.4.2",
+    "jsdom": "^29.1.1"
   }
 }

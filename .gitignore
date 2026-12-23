@@ -4,3 +4,4 @@ target/
 dist/
 .toolchain/
 .claude/settings.local.json
+crates/settings/gen/
