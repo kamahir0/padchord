@@ -49,11 +49,14 @@ Game Bar 側でショートカットを変えているなら、同じキーを�
 - 人間が実物で確かめる項目: [docs/manual-check.md](docs/manual-check.md)
 - 変更履歴: [CHANGELOG.md](CHANGELOG.md)
 
-ビルドには Apple シリコンの Mac（macOS 26 以降）と Node.js 22.20 以降を使う。
+ビルドには、Node.js 22.20 以降と、次のどちらかを使う。
+
+- Apple シリコンの Mac（macOS 26 以降）
+- x86_64 の Linux（Ubuntu 24.04 以降。`libwebkit2gtk-4.1-dev` を入れておく）
 
 ```bash
 npm install
-./scripts/setup-toolchain.sh   # Windows 向けの道具を .toolchain/ に入れる。Mac 本体は変えない
+./scripts/setup-toolchain.sh   # Windows 向けの道具を .toolchain/ に入れる。PC 本体は変えない
 npm run verify                 # 経緯・仕様・テストの検査と自動テスト
 ./scripts/build-windows.sh     # dist/ にインストーラーを作る
 ```
@@ -61,7 +64,7 @@ npm run verify                 # 経緯・仕様・テストの検査と自動�
 ### 公開する
 
 1. `Cargo.toml` の `version` を上げ、`CHANGELOG.md` に `## <版>` の節を足してコミットする
-2. `v<版>` のタグを付けて送る。CI が検査し、本物の Windows で導入と削除を確かめてから、Releases に載せる
+2. `v<版>` のタグを付けて送る。`main` の CI が本物の Windows でも確かめたインストーラーを、作り直さずに Releases へ載せる
 
 ```bash
 git tag v<版> && git push origin main v<版>

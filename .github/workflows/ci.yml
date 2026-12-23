@@ -3,7 +3,6 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -12,13 +11,13 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  cancel-in-progress: true
 
 jobs:
-  # 手元と同じ道具で、検査、組み立て、Wine の上でのテストをまとめて行う。
+  # 手元と同じ版の道具で、検査、組み立て、Wine の上でのテストをまとめて行う。
   verify:
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,6 +34,7 @@ jobs:
             .toolchain/cargo/registry/index
           key: toolchain-${{ hashFiles('scripts/setup-toolchain.sh', 'Cargo.lock') }}
       - run: npm ci
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends libwebkit2gtk-4.1-dev
       - run: ./scripts/setup-toolchain.sh
       - run: npm run verify
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -69,35 +69,21 @@ jobs:
           path: settings.png
           if-no-files-found: ignore
 
-  # v<版> のタグを付けたときだけ、確かめ終えたインストーラーをそのまま公開する。
-  release:
-    if: github.ref_type == 'tag'
+  # main のものだけ、このリポジトリのソースから作ったという証明を残す。公開は release.yml が行う。
+  attest:
+    if: github.ref == 'refs/heads/main'
     needs: [verify, windows]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
       id-token: write
       attestations: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: installer
           path: dist
-      - name: タグ、プログラム、変更履歴の版がそろっているか確かめる
-        run: |
-          version="${TAG#v}"
-          test -f "dist/PadChord-Setup-$version.exe" || { echo "::error::タグ $TAG と Cargo.toml の版が違う"; exit 1; }
-          awk -v heading="## $version" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
-          grep -q '[^[:space:]]' notes.md || { echo "::error::CHANGELOG.md に「## $version」がない"; exit 1; }
-          (cd dist && sha256sum "PadChord-Setup-$version.exe" > SHA256SUMS.txt)
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/PadChord-Setup-*.exe
-      - run: gh release create "$TAG" --verify-tag --title "PadChord ${TAG#v}" --notes-file notes.md dist/*

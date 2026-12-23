@@ -1,0 +1,45 @@
+name: Release
+
+# v<版> のタグを付けたら、main の CI が確かめ終えたインストーラーを、作り直さずに公開する。
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: このコミットの CI が終わるのを待ち、インストーラーを受け取る
+        run: |
+          for _ in $(seq 120); do
+            read -r id status conclusion < <(gh run list --workflow ci.yml --branch main --event push --commit "$GITHUB_SHA" \
+              --limit 1 --json databaseId,status,conclusion --jq '.[] | "\(.databaseId) \(.status) \(.conclusion)"') || true
+            [ "${status:-}" = completed ] && break
+            sleep 15
+          done
+          [ "${conclusion:-}" = success ] || { echo "::error::main の CI が通っていない（${status:-実行なし} ${conclusion:-}）"; exit 1; }
+          gh run download "$id" --name installer --dir dist
+      - name: 版と出どころを確かめる
+        run: |
+          version="${TAG#v}"
+          test -f "dist/PadChord-Setup-$version.exe" || { echo "::error::タグ $TAG と Cargo.toml の版が違う"; exit 1; }
+          awk -v heading="## $version" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "::error::CHANGELOG.md に「## $version」がない"; exit 1; }
+          gh attestation verify "dist/PadChord-Setup-$version.exe" --repo "$GH_REPO"
+          (cd dist && sha256sum "PadChord-Setup-$version.exe" > SHA256SUMS.txt)
+      - run: gh release create "$TAG" --verify-tag --title "PadChord ${TAG#v}" --notes-file notes.md dist/*
