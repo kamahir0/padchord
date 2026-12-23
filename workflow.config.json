@@ -1,0 +1,9 @@
+{
+  "core": "CORE.md",
+  "manualChecks": "docs/manual-check.md",
+  "sourceExtensions": [".rs", ".js", ".mjs", ".ts", ".html", ".css", ".sh", ".nsi", ".toml"],
+  "testPaths": ["(^|/)tests/", "\\.test\\.[a-z]+$"],
+  "testNamePatterns": ["\\bfn {name}\\s*\\(", "\\btest\\(\\s*[\"'`]{name}[\"'`]"],
+  "ignore": ["node_modules", "target", "dist", ".git", ".toolchain"],
+  "verify": ["npm run --silent test:workflow"]
+}

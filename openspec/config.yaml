@@ -1,0 +1,7 @@
+schema: intent-first
+skillsScope: project
+
+context: |
+  Language: ja
+  成果物は日本語で書く。OpenSpec の見出しと SHALL/MUST は英語のまま残す。
+  CORE.md は変更しない。進め方は docs/workflow.md に従う。

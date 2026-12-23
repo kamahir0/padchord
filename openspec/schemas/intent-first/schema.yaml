@@ -1,0 +1,54 @@
+name: intent-first
+version: 1
+description: 人間の意図を原文で残し、仕様は AI が起こす。設計の判断も proposal にまとめる
+artifacts:
+  - id: proposal
+    generates: proposal.md
+    description: なぜ変えるか、何を決めたか
+    template: proposal.md
+    instruction: |
+      後から読む人が「なぜこうなっているか」を追えるように書く。
+
+      - 要望の原文: 人間の言葉をそのまま引用する。要約や言い換えをしない。
+        AI が自分で見つけた問題なら、見つけた経緯と証拠を書く。
+      - 解釈: 原文をどう読み取ったか。原文にない推測は推測と書く。
+      - 判断: 採った案と理由、採らなかった案と理由。
+      - 仮決め: 人間に聞かずに決めたこと。後から覆せるように、変え方も書く。
+      - 壊してはいけないこと: 次に触る人が知らずに壊しそうな点。なければ「なし」。
+      - Capabilities: 仕様を作る・変える対象。
+
+      短く書く。読み返すのは、困っているときの誰かである。
+    requires: []
+
+  - id: specs
+    generates: "specs/**/*.md"
+    description: 外から見える動作の差分
+    template: spec.md
+    instruction: |
+      外から見える動作だけを書く。ライブラリ名や関数名は書かない。
+
+      - 見出しは ADDED / MODIFIED / REMOVED / RENAMED Requirements を使う。
+      - 各 Requirement の本文に SHALL か MUST を入れ、末尾に「（根幹: C1）」の形で対応する根幹を書く。
+        根幹に直接ひもづかないものは書かなくてよい。
+      - 各 Scenario は WHEN / THEN と、`- **検証**: 自動 <テスト名>` か `- **検証**: 手動 <M番号>` を持つ。
+      - 新しい capability は、先頭に `## Purpose` を50文字以上で書く。
+      - MODIFIED は、既存の Requirement 全体を写してから直す。
+    requires:
+      - proposal
+
+  - id: tasks
+    generates: tasks.md
+    description: 作業の一覧
+    template: tasks.md
+    instruction: |
+      `- [ ] 1.1 …` の形で書く。各項目に、終わったと言える条件を含める。
+      テストは、その動作を実装する項目と同じまとまりに置く。
+    requires:
+      - specs
+
+apply:
+  requires: [tasks]
+  tracks: tasks.md
+  instruction: |
+    上から順に進め、終わったものに印を付ける。
+    止まって聞くのは docs/workflow.md の3場面だけ。それ以外は仮決めして proposal.md に残す。
