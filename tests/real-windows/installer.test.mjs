@@ -12,6 +12,7 @@ assert.ok(process.env.GITHUB_ACTIONS, "使い捨ての CI の上でだけ動か�
 
 const { PADCHORD_SETUP, PADCHORD_SCREENSHOT } = process.env;
 const app = "C:\\Program Files\\PadChord";
+const config = join(process.env.APPDATA, "PadChord", "config.toml");
 const shortcut = "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\PadChord.lnk";
 
 function run(command, ...args) {
@@ -30,6 +31,17 @@ async function until(what, condition) {
     await sleep(500);
   }
   assert.fail(`${what} にならない`);
+}
+
+async function openSettings() {
+  spawn(join(app, "PadChord.exe"), { detached: true, stdio: "ignore" }).unref();
+  await until("設定画面が開いた状態", () => powershell("(Get-Process PadChord).MainWindowTitle") === "PadChord" && webviews() > 0);
+  await sleep(3000);
+}
+
+async function closeSettings() {
+  run("taskkill.exe", "/IM", "PadChord.exe"); // /F を付けない。× を押したのと同じ閉じ方になる
+  await until("設定画面のプロセスが消えた状態", () => count("Name='PadChord.exe'") === 0 && webviews() === 0);
 }
 
 test("real_windows_starts_the_daemon_after_install", () => {
@@ -58,9 +70,7 @@ test("real_windows_keeps_files_unwritable_for_users", () => {
 });
 
 test("real_windows_leaves_no_process_after_closing_settings", async () => {
-  spawn(join(app, "PadChord.exe"), { detached: true, stdio: "ignore" }).unref();
-  await until("設定画面が開いた状態", () => powershell("(Get-Process PadChord).MainWindowTitle") === "PadChord" && webviews() > 0);
-  await sleep(3000);
+  await openSettings();
   powershell(`
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     (New-Object -ComObject WScript.Shell).AppActivate((Get-Process PadChord).Id) | Out-Null
@@ -70,9 +80,45 @@ test("real_windows_leaves_no_process_after_closing_settings", async () => {
     [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
     $image.Save('${PADCHORD_SCREENSHOT}')`);
 
-  run("taskkill.exe", "/IM", "PadChord.exe"); // /F を付けない。× を押したのと同じ閉じ方になる
-  await until("設定画面のプロセスが消えた状態", () => count("Name='PadChord.exe'") === 0 && webviews() === 0);
+  await closeSettings();
   assert.equal(count("Name='padchord-daemon.exe'"), 1);
+});
+
+// 設定画面の中で受け取れるかは、Wine では分からない。設定画面の土台が動かず、キーの届き方も違う。
+test("real_windows_registers_pressed_keys", async () => {
+  await openSettings();
+  const [waiting, registered] = powershell(`
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    Add-Type -Namespace Win -Name Input -MemberDefinition '
+      [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+      [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+      [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);'
+    (New-Object -ComObject WScript.Shell).AppActivate((Get-Process PadChord).Id) | Out-Null
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle((Get-Process PadChord).MainWindowHandle)
+    $isButton = New-Object System.Windows.Automation.PropertyCondition(
+      [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+    # 画面の部品の一覧は、最初に尋ねられてから作られる。
+    foreach ($i in 1..20) {
+      $button = $window.FindAll('Descendants', $isButton) | Where-Object { $_.Current.Name -match '^RB .*Win \\+ Alt \\+ R' } | Select-Object -First 1
+      if ($button) { break }
+      Start-Sleep -Milliseconds 500
+    }
+    if (-not $button) { 'no RB button'; exit }
+    $area = $button.Current.BoundingRectangle
+    [Win.Input]::SetCursorPos($area.X + $area.Width / 2, $area.Y + $area.Height / 2) | Out-Null
+    [Win.Input]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [Win.Input]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep 1
+    $button.Current.Name
+    foreach ($key in 0xA2, 0xA0, 0x78) { [Win.Input]::keybd_event($key, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 50 }
+    foreach ($key in 0x78, 0xA0, 0xA2) { [Win.Input]::keybd_event($key, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 50 }
+    Start-Sleep 1
+    $button.Current.Name`).split(/\r?\n/);
+  await closeSettings();
+  assert.match(waiting, /キーを押してください/);
+  assert.match(registered, /Ctrl \+ Shift \+ F9/);
+  assert.match(readFileSync(config, "utf8"), /ctrl\+shift\+f9/);
 });
 
 test("real_windows_daemon_stays_light", (t) => {

@@ -77,6 +77,26 @@ jobs:
           path: settings.png
           if-no-files-found: ignore
 
+  # 試作。確かめ終わったら消す。
+  spike:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File spike/unheard-keys/probe.ps1
+      - name: 公開済みの 0.2.1 で再現するか
+        if: always()
+        shell: pwsh
+        run: |
+          gh release download v0.2.1 --repo $env:GITHUB_REPOSITORY --pattern "PadChord-Setup-*.exe" --dir dist
+          $env:PADCHORD_SETUP = (Get-Item dist/PadChord-Setup-*.exe).FullName
+          node --test --test-name-pattern="after_install|registers_pressed_keys" tests/real-windows/installer.test.mjs
+
   # main のものだけ、このリポジトリのソースから作ったという証明を残す。公開は release.yml が行う。
   attest:
     if: github.ref == 'refs/heads/main'
