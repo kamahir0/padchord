@@ -25,8 +25,9 @@ function wineWith(extra, ...args) {
   return result;
 }
 
+/** 常駐が動き始めるまでに20秒かかったことがあるので、長めに待つ。 */
 async function until(what, condition) {
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 600; i++) {
     if (condition()) return;
     await sleep(50);
   }
@@ -42,8 +43,9 @@ const element = (name) => [...task().matchAll(new RegExp(`<${name}>(.*?)</${name
 
 let stoppedForOtherAccount;
 
+// インストーラーを先に止める。残すと、途中で失敗したときに、後から常駐を起動し、テストも終わらない。
 function stopEverything() {
-  for (const name of ["padchord-daemon.exe", "PadChord.exe"]) wine("taskkill.exe", "/F", "/IM", name);
+  for (const name of [basename(PADCHORD_SETUP), "padchord-daemon.exe", "PadChord.exe"]) wine("taskkill.exe", "/F", "/IM", name);
 }
 
 before(async () => {
