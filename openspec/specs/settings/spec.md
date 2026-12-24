@@ -78,6 +78,8 @@
 - **THEN** 押したキーの組み合わせが、その行に保存される。直後なら取り消せる
 - **検証**: 自動 pressing_keys_registers_them
 - **検証**: 自動 recorder_reads_modifiers_and_one_key
+- **検証**: 自動 raw_keyboard_input_is_given_up_while_capturing
+- **検証**: 自動 real_windows_registers_pressed_keys
 
 #### Scenario: キーを1つずつ押して登録する
 
@@ -86,6 +88,7 @@
 - **検証**: 自動 keys_can_be_pressed_one_at_a_time
 - **検証**: 自動 pressed_modifiers_are_shown_while_recording
 - **検証**: 自動 keys_pressed_one_at_a_time_reach_no_other_program
+- **検証**: 自動 real_windows_registers_pressed_keys
 - **検証**: 手動 M7
 
 #### Scenario: 押し間違えてやり直す
