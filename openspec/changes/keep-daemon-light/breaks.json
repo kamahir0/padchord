@@ -1,0 +1,44 @@
+[
+  {
+    "file": "crates/core/src/trigger.rs",
+    "from": "const RECHECK: Duration = Duration::from_secs(1);",
+    "to": "const RECHECK: Duration = Duration::ZERO;",
+    "test": "empty_slots_are_read_once_a_second_without_pads",
+    "confirmed": "04883911ec36"
+  },
+  {
+    "file": "crates/core/src/trigger.rs",
+    "from": "const RECHECK_UNUSED: Duration = Duration::from_secs(3);",
+    "to": "const RECHECK_UNUSED: Duration = RECHECK;",
+    "test": "empty_slots_are_read_rarely",
+    "confirmed": "9287f734bae6"
+  },
+  {
+    "file": "crates/core/src/trigger.rs",
+    "from": "if playing && !pad.seen {",
+    "to": "if !pad.seen {",
+    "test": "reconnected_pad_is_found_within_a_second",
+    "confirmed": "cabff529a7da"
+  },
+  {
+    "file": "crates/core/src/trigger.rs",
+    "from": "if playing && !pad.seen {",
+    "to": "if playing {",
+    "test": "dropped_pad_is_found_within_a_second_beside_another",
+    "confirmed": "b408ee864d27"
+  },
+  {
+    "file": "crates/core/src/trigger.rs",
+    "from": "let mut fired = Vec::new();",
+    "to": "let mut fired = Vec::with_capacity(PAD_SLOTS as usize);",
+    "test": "polling_does_not_allocate",
+    "confirmed": "3d057c7d8f46"
+  },
+  {
+    "file": "crates/core/src/trigger.rs",
+    "from": "config.bindings.iter().copied().find(",
+    "to": "config.bindings.clone().into_iter().find(",
+    "test": "polling_does_not_allocate",
+    "confirmed": "e9285fce68c6"
+  }
+]

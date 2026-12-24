@@ -14,6 +14,8 @@ const COOLDOWN: Duration = Duration::from_millis(300);
 struct PadWatcher {
     /// つながった直後は None。
     previous: Option<Buttons>,
+    /// 一度でもつながったか。
+    seen: bool,
 }
 
 impl PadWatcher {
@@ -27,6 +29,7 @@ impl PadWatcher {
         let previous = self.previous.unwrap_or_else(|| Button::ALL.into_iter().collect());
         let current = Buttons::read(raw, previous);
         self.previous = Some(current);
+        self.seen = true;
 
         if !config.enabled || !current.contains(config.hold.button()) {
             return None;
@@ -40,14 +43,22 @@ impl PadWatcher {
 pub const PAD_SLOTS: u32 = 4;
 
 /// つながっていない番号を見直す間隔。未接続の問い合わせは重いので、毎回は見ない。
-// 経緯: add-pad-capture / テスト: empty_slots_are_read_rarely
+// 経緯: add-pad-capture / テスト: empty_slots_are_read_once_a_second_without_pads
 const RECHECK: Duration = Duration::from_secs(1);
+
+/// ほかのパッドで遊んでいる間の、一度も使っていない番号の間隔。さらに減らす。
+// 経緯: keep-daemon-light / テスト: empty_slots_are_read_rarely
+const RECHECK_UNUSED: Duration = Duration::from_secs(3);
 
 /// つながりうるパッドすべて。同時押しは1台の中だけで数える。
 #[derive(Debug, Default)]
 pub struct PadSet {
     pads: [PadWatcher; PAD_SLOTS as usize],
-    next_check: [Option<Instant>; PAD_SLOTS as usize],
+    /// つながっていないと分かった時刻。つながっていれば None。
+    ///
+    /// 次に見る時刻を持つと、最後の1台が外れても、長いほうの間隔のまま待ってしまう。
+    // 経緯: keep-daemon-light / テスト: reconnected_pad_is_found_within_a_second
+    found_empty: [Option<Instant>; PAD_SLOTS as usize],
     last_fired: [Option<Instant>; Button::ALL.len()],
 }
 
@@ -59,14 +70,20 @@ impl PadSet {
         now: Instant,
         mut read: impl FnMut(u32) -> Option<RawPad>,
     ) -> Vec<Binding> {
+        let playing = self.is_connected();
+        // 大きさを先に指定しない。空のままならメモリを確保しないが、指定すると毎回確保する。
+        // 経緯: keep-daemon-light / テスト: polling_does_not_allocate
         let mut fired = Vec::new();
-        for (slot, (pad, next_check)) in (0..).zip(self.pads.iter_mut().zip(&mut self.next_check)) {
-            if next_check.is_some_and(|at| now < at) {
+        for (slot, (pad, found_empty)) in (0..).zip(self.pads.iter_mut().zip(&mut self.found_empty)) {
+            // 前に使っていた番号は、無線が一瞬切れただけかもしれないので、長く待たせない。
+            // 経緯: keep-daemon-light / テスト: dropped_pad_is_found_within_a_second_beside_another
+            let recheck = if playing && !pad.seen { RECHECK_UNUSED } else { RECHECK };
+            if found_empty.is_some_and(|at| now.duration_since(at) < recheck) {
                 continue;
             }
             match read(slot) {
                 Some(raw) => {
-                    *next_check = None;
+                    *found_empty = None;
                     let Some(binding) = pad.update(raw, config) else { continue };
                     let last = &mut self.last_fired[binding.button as usize];
                     if last.is_none_or(|at| now.duration_since(at) >= COOLDOWN) {
@@ -75,7 +92,7 @@ impl PadSet {
                     }
                 }
                 None => {
-                    *next_check = Some(now + RECHECK);
+                    *found_empty = Some(now);
                     // 次につながったときは、最初から見直す。
                     pad.previous = None;
                 }

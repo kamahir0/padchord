@@ -75,6 +75,31 @@ test("real_windows_leaves_no_process_after_closing_settings", async () => {
   assert.equal(count("Name='padchord-daemon.exe'"), 1);
 });
 
+test("real_windows_daemon_stays_light", (t) => {
+  // CPU 時間は約15.6ミリ秒の刻みでしか増えず、短く起きて寝る常駐では 0 に近く出る。サイクル数なら細かく測れる。
+  const [cycles, seconds, megahertz, memory] = powershell(`
+    Add-Type -Namespace Win -Name Process -MemberDefinition '
+      [DllImport("kernel32.dll")] public static extern bool QueryProcessCycleTime(IntPtr process, out ulong cycles);'
+    $daemon = Get-Process padchord-daemon
+    $before = [uint64]0
+    $after = [uint64]0
+    [Win.Process]::QueryProcessCycleTime($daemon.Handle, [ref]$before) | Out-Null
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    Start-Sleep 20
+    [Win.Process]::QueryProcessCycleTime($daemon.Handle, [ref]$after) | Out-Null
+    $after - $before
+    $clock.Elapsed.TotalSeconds
+    @(Get-CimInstance Win32_Processor)[0].MaxClockSpeed
+    $daemon.Refresh()
+    $daemon.PrivateMemorySize64`).split(/\s+/).map(Number);
+  const percent = (cycles / (seconds * megahertz * 1e6)) * 100;
+  const megabytes = memory / 1024 / 1024;
+  t.diagnostic(`パッドなしの常駐: CPU は1コアの ${percent.toFixed(4)}%、メモリは ${megabytes.toFixed(2)}MB`);
+  // 動いている限り 0 にはならない。0 なら測れていない。
+  assert.ok(percent > 0 && percent <= 0.5, `CPU ${percent}%`);
+  assert.ok(megabytes > 0 && megabytes <= 10, `メモリ ${megabytes}MB`);
+});
+
 test("real_windows_removes_everything", async () => {
   run(join(app, "uninstall.exe"), "/S");
   await until("フォルダが消えた状態", () => !existsSync(app));

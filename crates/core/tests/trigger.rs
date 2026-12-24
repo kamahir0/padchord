@@ -149,14 +149,64 @@ fn empty_slots_are_read_rarely() {
     let mut pads = PadSet::default();
     let start = Instant::now();
     let mut reads = [0; 4];
-    for frame in 0..125 {
+    for frame in 0..250 {
         pads.poll(&config, start + Duration::from_millis(16 * frame), |slot| {
             reads[slot as usize] += 1;
             if slot == 1 { pressed(0) } else { None }
         });
     }
-    assert_eq!(reads, [2, 125, 2, 2]);
+    assert_eq!(reads, [2, 250, 2, 2]);
     assert!(pads.is_connected());
+}
+
+#[test]
+fn empty_slots_are_read_once_a_second_without_pads() {
+    let config = Config::default();
+    let mut pads = PadSet::default();
+    let start = Instant::now();
+    let mut reads = 0;
+    for step in 0..40 {
+        pads.poll(&config, start + Duration::from_millis(250 * step), |_| {
+            reads += 1;
+            None
+        });
+    }
+    assert_eq!(reads, 4 * 10);
+}
+
+#[test]
+fn dropped_pad_is_found_within_a_second_beside_another() {
+    let config = Config::default();
+    let mut pads = PadSet::default();
+    let start = Instant::now();
+    let mut found = |millis, dropped: bool| {
+        pads.poll(&config, start + Duration::from_millis(millis), |slot| match slot {
+            0 => pressed(0),
+            1 if !dropped => pressed(LB),
+            _ => None,
+        });
+        pads.buttons().contains(Button::Lb)
+    };
+    assert!(found(0, false));
+    assert!(!found(100, true));
+    assert!(found(1100, false));
+}
+
+#[test]
+fn reconnected_pad_is_found_within_a_second() {
+    let config = Config::default();
+    let mut pads = PadSet::default();
+    let start = Instant::now();
+    pads.poll(&config, start, |slot| if slot == 0 { pressed(0) } else { None });
+    let mut moved =
+        |millis| {
+            pads.poll(&config, start + Duration::from_millis(millis), |slot| {
+                if slot == 1 { pressed(0) } else { None }
+            });
+            pads.is_connected()
+        };
+    assert!(!moved(500));
+    assert!(moved(1000));
 }
 
 #[test]
