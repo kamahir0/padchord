@@ -40,7 +40,7 @@ fn type_keys(keys: &str) {
 
 fn start_capture() -> JoinHandle<Option<Chord>> {
     CANCELLED.store(false, Ordering::Relaxed);
-    let capture = spawn(|| capture_keys(|| CANCELLED.load(Ordering::Relaxed), || ()));
+    let capture = spawn(|| capture_keys(|| CANCELLED.load(Ordering::Relaxed), |_| ()));
     sleep(Duration::from_millis(300));
     capture
 }
@@ -79,6 +79,20 @@ fn keys_are_captured_without_reaching_other_programs() {
     assert_eq!(game_bar.reactions(), 0);
     let held: Vec<i32> = (1..=0xFE).filter(|&key| unsafe { GetAsyncKeyState(key) } < 0).collect();
     assert_eq!(held, []);
+}
+
+#[test]
+fn keys_pressed_one_at_a_time_reach_no_other_program() {
+    let game_bar = GameBar::start();
+    let capture = start_capture();
+    for key in [Key::WIN, Key::ALT, Chord::parse("r").unwrap().key] {
+        let code = key.code();
+        send(code, false);
+        send(code, true);
+        sleep(Duration::from_millis(100));
+    }
+    assert_eq!(capture.join().unwrap(), Chord::parse("win+alt+r"));
+    assert_eq!(game_bar.reactions(), 0);
 }
 
 #[test]

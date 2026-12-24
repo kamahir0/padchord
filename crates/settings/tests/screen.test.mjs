@@ -28,7 +28,7 @@ const withBinding = (index, changed) => ({
 async function open({ config = DEFAULTS, broken = false, snapshot = {} } = {}) {
   const { document, Event, MouseEvent } = new JSDOM(html, { pretendToBeVisual: true }).window;
   const calls = [];
-  const state = { daemon_running: true, pad_connected: true, buttons: [], fired: [], unsupported_key: false, ...snapshot };
+  const state = { daemon_running: true, pad_connected: true, buttons: [], fired: [], modifiers: [], unsupported_key: false, ...snapshot };
   /** 登録の待ち受けに、押されたキーを順に渡す。 */
   let press;
   const invoke = async (command, args) => {
@@ -196,6 +196,29 @@ test("double_click_keeps_recording", async () => {
   await screen.settle();
   assert.equal(screen.row(3).chord(), "キーを押してください…");
   assert.equal(screen.row(4), undefined);
+});
+
+test("pressed_modifiers_are_shown_while_recording", async () => {
+  const screen = await open();
+  await screen.click(screen.row(0).keys);
+  assert.match(screen.row(0).meaning(), /Win や Ctrl から1つずつ押しても/);
+  screen.state.modifiers = ["win"];
+  await screen.settle();
+  assert.equal(screen.row(0).chord(), "Win + …");
+  screen.state.unsupported_key = true;
+  await screen.settle();
+  assert.equal(screen.row(0).problem.hidden, false);
+  Object.assign(screen.state, { modifiers: ["win", "alt"], unsupported_key: false });
+  await screen.settle();
+  assert.equal(screen.row(0).problem.hidden, true);
+  assert.equal(screen.row(0).chord(), "Win + Alt + …");
+  assert.match(screen.row(0).meaning(), /手を離して Esc で最初から/);
+  screen.state.modifiers = [];
+  await screen.press("win+alt+r");
+  assert.equal(screen.row(0).chord(), "Win + Alt + R");
+  // 次の登録に、前に押した分を残さない。
+  await screen.click(screen.row(1).keys);
+  assert.equal(screen.row(1).chord(), "キーを押してください…");
 });
 
 test("unsupported_key_is_explained", async () => {

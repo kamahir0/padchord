@@ -36,6 +36,8 @@ const DEFAULTS = {
 const ASSIGNABLE = Object.keys(BUTTON_LABELS).filter((button) => !HOLD_ONLY.includes(button));
 const POLL_MS = 50;
 const START_TIMEOUT_MS = 6000;
+/** 登録の途中で押された修飾キーと、最後に押されたのが送れないキーだったか。 */
+const NOTHING_TYPED = { modifiers: [], unusable: false };
 const DOUBLE_CLICK_MS = 400;
 const STOPPED_TEXT = "PadChord が止まっているので、パッドを操作しても反応しません。";
 
@@ -61,10 +63,10 @@ export async function start(document, invoke) {
   let undo = null;
   /** 2つの行で使っていて、保存できないボタン。 */
   let conflict = null;
-  /** キーを登録している行と、始めた時刻、送れないキーを押したか。 */
+  /** キーを登録している行と、始めた時刻、これまでに押されたもの。 */
   let recording = null;
   let recordingSince = 0;
-  let unusable = false;
+  let typed = NOTHING_TYPED;
   let recordings = Promise.resolve();
   /** 登録中の行の中を押してやめた。ボタンを選び直すところなので、行を残す。 */
   let stayedInRow = false;
@@ -120,7 +122,8 @@ export async function start(document, invoke) {
     const { button, keys } = binding;
     const name = BUTTON_LABELS[button];
     const waiting = binding === recording;
-    const text = waiting ? "キーを押してください…" : keys ? chordLabel(keys) : "キーを登録";
+    const soFar = typed.modifiers.length ? `${typed.modifiers.map(keyLabel).join(" + ")} + …` : "キーを押してください…";
+    const text = waiting ? soFar : keys ? chordLabel(keys) : "キーを登録";
     const keysButton = row.querySelector(".keys");
     row.querySelector(".button").value = button;
     row.querySelector(".chord").textContent = text;
@@ -132,7 +135,8 @@ export async function start(document, invoke) {
     const meaning = row.querySelector(".meaning");
     const known = GAME_BAR_KEYS[keys];
     let explanation = "Game Bar でこのキーに割り当てた動作が動きます。";
-    if (waiting) explanation = "キーボードで、送りたいキーを押してください。Esc を押すとやめます。";
+    if (waiting && typed.modifiers.length) explanation = "続けてキーを押してください。手を離して Esc で最初から。";
+    else if (waiting) explanation = "Win や Ctrl から1つずつ押しても登録できます。Esc でやめます。";
     else if (!keys) explanation = "キーを登録するまで、このボタンは動きません。";
     else if (known) explanation = `${known}（Game Bar の初期設定）`;
     if (meaning.textContent !== explanation) meaning.textContent = explanation;
@@ -142,7 +146,7 @@ export async function start(document, invoke) {
     else row.querySelector(".button").removeAttribute("aria-invalid");
     const problem = row.querySelector(".problem");
     let trouble = overlaps ? `${name} を2つの行で使っています。どちらかを変えてください。` : "";
-    if (waiting && unusable) trouble = "そのキーは使えません。別のキーを押してください。";
+    if (waiting && typed.unusable) trouble = "そのキーは使えません。別のキーを押してください。";
     if (problem.textContent !== trouble) problem.textContent = trouble;
     problem.hidden = !trouble;
   }
@@ -224,7 +228,7 @@ export async function start(document, invoke) {
     undo = null;
     recording = binding;
     recordingSince = Date.now();
-    unusable = false;
+    typed = NOTHING_TYPED;
     stayedInRow = false;
     showDraft();
     row().querySelector(".keys").focus();
@@ -303,14 +307,14 @@ export async function start(document, invoke) {
     invoke("start_daemon");
   });
 
-  function showSnapshot({ daemon_running: running, pad_connected: connected, buttons, fired, unsupported_key: unsupported }) {
+  function showSnapshot({ daemon_running: running, pad_connected: connected, buttons, fired, modifiers, unsupported_key: unusable }) {
     const state = !running ? "stopped" : !applied.enabled ? "paused" : !connected ? "waiting" : "running";
     document.body.dataset.state = state;
     say("daemon-status", STATES[state].headline);
     say("pad-status", connected ? "パッド: つながっています" : "パッド: つながっていません");
     showStopped(running);
-    if (recording && unsupported && !unusable) {
-      unusable = true;
+    if (recording && !same(typed, { modifiers, unusable })) {
+      typed = { modifiers, unusable };
       showDraft();
     }
 

@@ -3,15 +3,15 @@
 mod system;
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 use padchord_core::{Chord, Config};
 use padchord_settings::{Loaded, SaveError, Store};
 use padchord_win::config_path;
 use tauri::State;
 
-use system::{Monitor, Snapshot};
+use system::{Monitor, Progress, Snapshot};
 
 #[tauri::command]
 fn load(store: State<Store>) -> Loaded {
@@ -25,15 +25,21 @@ fn save(store: State<Store>, config: Config) -> Result<(), SaveError> {
 
 #[tauri::command]
 fn snapshot(monitor: State<Mutex<Monitor>>, recording: State<Recording>, config: Config) -> Snapshot {
-    let unsupported_key = recording.unsupported.load(Ordering::Relaxed);
-    monitor.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).snapshot(&config, unsupported_key)
+    let progress = recording.progress().clone();
+    monitor.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).snapshot(&config, progress)
 }
 
 /// キーの登録の間、画面とやりとりする印。
 #[derive(Default)]
 struct Recording {
     cancelled: AtomicBool,
-    unsupported: AtomicBool,
+    progress: Mutex<Progress>,
+}
+
+impl Recording {
+    fn progress(&self) -> MutexGuard<'_, Progress> {
+        self.progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 }
 
 /// 登録をやめたときは None。
@@ -42,9 +48,9 @@ fn record_keys(recording: State<Recording>) -> Option<Chord> {
     recording.cancelled.store(false, Ordering::Relaxed);
     let keys = system::record_keys(
         || recording.cancelled.load(Ordering::Relaxed),
-        || recording.unsupported.store(true, Ordering::Relaxed),
+        |progress| *recording.progress() = progress,
     );
-    recording.unsupported.store(false, Ordering::Relaxed);
+    *recording.progress() = Progress::default();
     keys
 }
 

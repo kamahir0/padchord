@@ -183,7 +183,7 @@ fn pad_input_is_not_registered_while_capturing() {
     static CANCELLED: AtomicBool = AtomicBool::new(false);
     let mut desk = Desk::new("capturing");
     desk.start();
-    let capture = spawn(|| padchord_win::capture_keys(|| CANCELLED.load(Ordering::Relaxed), || ()));
+    let capture = spawn(|| padchord_win::capture_keys(|| CANCELLED.load(Ordering::Relaxed), |_| ()));
     sleep(Duration::from_millis(300));
     desk.pad(BACK, 0);
     desk.pad(BACK | LB, 0);

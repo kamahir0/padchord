@@ -1,0 +1,30 @@
+[
+  {
+    "file": "crates/core/src/recorder.rs",
+    "from": "            self.held.retain(|&other| other != code);",
+    "to": "            self.held.retain(|&other| other != code);\n            self.modifiers.retain(|&other| other != code);",
+    "test": "keys_can_be_pressed_one_at_a_time",
+    "confirmed": "a7824388ac9a"
+  },
+  {
+    "file": "crates/core/src/recorder.rs",
+    "from": "let holding = self.held.iter().any(|&code| is_modifier(code));",
+    "to": "let holding = !self.modifiers.is_empty();",
+    "test": "escape_starts_over_after_released_modifiers",
+    "confirmed": "76906eed1d06"
+  },
+  {
+    "file": "crates/core/src/recorder.rs",
+    "from": "        self.modifiers.retain(|&other| other != code);\n        self.key(code, false)",
+    "to": "        self.key(code, false)",
+    "test": "shift_lifted_by_windows_is_not_registered",
+    "confirmed": "be8c6d225a0b"
+  },
+  {
+    "file": "crates/core/src/recorder.rs",
+    "from": "        if self.held.contains(&code) {\n            return true;\n        }\n",
+    "to": "",
+    "test": "holding_escape_starts_over_only_once",
+    "confirmed": "4cdf16b13c04"
+  }
+]

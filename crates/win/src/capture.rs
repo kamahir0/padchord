@@ -24,14 +24,14 @@ thread_local! {
 pub const SENT_BY_DAEMON: usize = 0x5061_6443;
 
 /// 次に押されるキーの組み合わせを1つ受け取る。`cancelled` が true を返したらやめる。
-/// 送れないキーが押されたら `unsupported` を呼び、続けて待つ。
+/// 待っている間は、途中の様子を `watch` に渡し続ける。
 ///
 /// 受け取るキーは、ほかのプログラムには渡さない。普通に画面で受け取ろうとすると、
 /// Win+Alt+R を押した瞬間に Game Bar が録画を始めてしまい、画面には届かない。
 ///
 /// 終わるまでキーボード全体が効かなくなる。別のウィンドウに移ったら、呼ぶ側が必ずやめさせること。
 // 経緯: bind-any-key / テスト: keys_are_captured_without_reaching_other_programs
-pub fn capture_keys(cancelled: impl Fn() -> bool, unsupported: impl Fn()) -> Option<Chord> {
+pub fn capture_keys(cancelled: impl Fn() -> bool, watch: impl Fn(&ChordRecorder)) -> Option<Chord> {
     // フックを入れてから、押されているキーを調べる。逆だと、間に押されたキーを見落とし、
     // 押したことは伝わったのに離したことを隠して、押されたままにしてしまう。
     // 経緯: bind-any-key / テスト: keys_held_before_recording_are_ignored
@@ -43,21 +43,15 @@ pub fn capture_keys(cancelled: impl Fn() -> bool, unsupported: impl Fn()) -> Opt
     let mut recorded_at = None;
     loop {
         wait_for_input();
-        let (recorded, finished, rejected) = RECORDER.with_borrow(|recorder| {
-            recorder.as_ref().map_or((None, false, false), |recorder| {
-                (recorder.recorded(), recorder.finished().is_some(), recorder.rejected())
-            })
-        });
-        if rejected {
-            unsupported();
-        }
+        let recorder = RECORDER.with_borrow(Clone::clone)?;
+        watch(&recorder);
         let stop = cancelled();
-        match recorded {
+        match recorder.recorded() {
             None if stop => return None,
             None => {}
             Some(recorded) => {
                 let since = *recorded_at.get_or_insert_with(Instant::now);
-                if finished || stop || since.elapsed() > RELEASE_WAIT {
+                if recorder.finished().is_some() || stop || since.elapsed() > RELEASE_WAIT {
                     return match recorded {
                         Recorded::Chord(chord) => Some(chord),
                         Recorded::Cancelled => None,
@@ -121,6 +115,9 @@ impl Drop for Hook {
     }
 }
 
+/// Windows の都合で離したことになった Shift に付く番号。左、右。押し直したほうには、ふつうの番号が付く。
+const LIFTED_SHIFT: [u32; 2] = [0x22A, 0x236];
+
 unsafe extern "system" fn on_key(code: i32, message: WPARAM, data: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         // SAFETY: HC_ACTION のとき、`data` は KBDLLHOOKSTRUCT を指すと決まっている。
@@ -129,7 +126,13 @@ unsafe extern "system" fn on_key(code: i32, message: WPARAM, data: LPARAM) -> LR
         let ours = key.dwExtraInfo == SENT_BY_DAEMON;
         let hide = !ours
             && RECORDER.with_borrow_mut(|recorder| {
-                recorder.as_mut().is_some_and(|recorder| recorder.key(key.vkCode as u8, down))
+                recorder.as_mut().is_some_and(|recorder| {
+                    if !down && LIFTED_SHIFT.contains(&key.scanCode) {
+                        recorder.shift_lifted_by_windows(key.vkCode as u8)
+                    } else {
+                        recorder.key(key.vkCode as u8, down)
+                    }
+                })
             });
         if hide {
             return 1;

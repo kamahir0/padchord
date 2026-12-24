@@ -9,8 +9,17 @@ pub struct Snapshot {
     buttons: Vec<Button>,
     /// 「押しながら」とそろっていて、常駐がキーを送るボタン。
     fired: Vec<Button>,
-    /// キーの登録中に、送れないキーが押された。
-    unsupported_key: bool,
+    #[serde(flatten)]
+    progress: Progress,
+}
+
+/// キーの登録の途中の様子。登録していないときは空。
+#[derive(Clone, Default, Serialize)]
+pub struct Progress {
+    /// これまでに押された修飾キー。
+    pub modifiers: Vec<&'static str>,
+    /// 最後に押されたのが、送れないキーだった。
+    pub unsupported_key: bool,
 }
 
 #[cfg(windows)]
@@ -18,18 +27,19 @@ pub use windows::{Monitor, open_capture_settings, record_keys, start_daemon, sym
 
 #[cfg(windows)]
 mod windows {
+    use std::cell::Cell;
     use std::os::windows::process::CommandExt;
     use std::process::Command;
     use std::time::{Duration, Instant};
 
-    use padchord_core::{Chord, Config, Key};
+    use padchord_core::{Chord, ChordRecorder, Config, Key};
     use padchord_settings::PadView;
     use padchord_win::{XInput, capture_keys, daemon_is_running, is_foreground, symbol};
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows_sys::core::w;
 
-    use super::Snapshot;
+    use super::{Progress, Snapshot};
 
     /// パッドの読み取りは画面から頼まれたときだけ行う。裏で動くスレッドを持たないので、閉じれば何も残らない。
     pub struct Monitor {
@@ -42,7 +52,7 @@ mod windows {
             Monitor { xinput: XInput::load(), pads: PadView::default() }
         }
 
-        pub fn snapshot(&mut self, config: &Config, unsupported_key: bool) -> Snapshot {
+        pub fn snapshot(&mut self, config: &Config, progress: Progress) -> Snapshot {
             if let Some(xinput) = &self.xinput {
                 self.pads.update(config, Instant::now(), |slot| xinput.read(slot));
             }
@@ -51,21 +61,33 @@ mod windows {
                 pad_connected: self.pads.is_connected(),
                 buttons: self.pads.buttons(),
                 fired: self.pads.fired().to_vec(),
-                unsupported_key,
+                progress,
             }
         }
     }
 
-    /// 次に押されるキーを受け取る。別のウィンドウに移るか、時間がたてばやめる。
+    /// 次に押されるキーを受け取る。別のウィンドウに移るか、手が止まったまま時間がたてばやめる。
     ///
     /// 受け取る間はキーボード全体が効かないので、離席や切り替えでそのままにしない。
     // 経緯: bind-any-key / 手動: M7
-    pub fn record_keys(cancelled: impl Fn() -> bool + Send, unsupported: impl Fn() + Send) -> Option<Chord> {
+    pub fn record_keys(
+        cancelled: impl Fn() -> bool + Send,
+        watch: impl Fn(Progress) + Send,
+    ) -> Option<Chord> {
         const TIME_LIMIT: Duration = Duration::from_secs(15);
-        let started = Instant::now();
-        let stop = move || cancelled() || !is_foreground() || started.elapsed() > TIME_LIMIT;
+        let capture = move || {
+            let last_press = Cell::new((0, Instant::now()));
+            let stop = || cancelled() || !is_foreground() || last_press.get().1.elapsed() > TIME_LIMIT;
+            let watch = |recorder: &ChordRecorder| {
+                if recorder.presses() != last_press.get().0 {
+                    last_press.set((recorder.presses(), Instant::now()));
+                }
+                watch(Progress { modifiers: recorder.modifiers(), unsupported_key: recorder.rejected() });
+            };
+            capture_keys(stop, watch)
+        };
         // フックは入れたスレッドで受け取るので、画面の動きに左右されない専用のスレッドを使う。
-        std::thread::scope(|scope| scope.spawn(move || capture_keys(stop, unsupported)).join()).ok().flatten()
+        std::thread::scope(|scope| scope.spawn(capture).join()).ok().flatten()
     }
 
     pub fn symbols() -> Vec<(String, char)> {
@@ -104,7 +126,7 @@ mod windows {
 mod stand_in {
     use padchord_core::{Chord, Config};
 
-    use super::Snapshot;
+    use super::{Progress, Snapshot};
 
     pub struct Monitor;
 
@@ -113,20 +135,20 @@ mod stand_in {
             Monitor
         }
 
-        pub fn snapshot(&mut self, _config: &Config, unsupported_key: bool) -> Snapshot {
+        pub fn snapshot(&mut self, _config: &Config, progress: Progress) -> Snapshot {
             Snapshot {
                 daemon_running: false,
                 pad_connected: false,
                 buttons: Vec::new(),
                 fired: Vec::new(),
-                unsupported_key,
+                progress,
             }
         }
     }
 
     pub fn record_keys(
         _cancelled: impl Fn() -> bool + Send,
-        _unsupported: impl Fn() + Send,
+        _watch: impl Fn(Progress) + Send,
     ) -> Option<Chord> {
         None
     }
