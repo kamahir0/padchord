@@ -96,8 +96,8 @@ test("real_windows_daemon_stays_light", (t) => {
   const megabytes = memory / 1024 / 1024;
   t.diagnostic(`パッドなしの常駐: CPU は1コアの ${percent.toFixed(4)}%、メモリは ${megabytes.toFixed(2)}MB`);
   // 動いている限り 0 にはならない。0 なら測れていない。
-  assert.ok(percent > 0 && percent <= 0.5, `CPU ${percent}%`);
-  assert.ok(megabytes > 0 && megabytes <= 10, `メモリ ${megabytes}MB`);
+  assert.ok(percent > 0 && percent <= 0.15, `CPU ${percent}%`);
+  assert.ok(megabytes > 0 && megabytes <= 4, `メモリ ${megabytes}MB`);
 });
 
 test("real_windows_removes_everything", async () => {

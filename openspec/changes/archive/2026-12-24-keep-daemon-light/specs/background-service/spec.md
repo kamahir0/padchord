@@ -4,12 +4,12 @@
 
 ### Requirement: 軽いまま常駐する
 
-常駐は、ゲームの動きに影響しない軽さを保たなければならない (MUST)。（要件: C8）
+常駐は、ゲームの動きに影響しない軽さを保たなければならない (MUST)。（要件: C8、合意: keep-daemon-light）
 
 #### Scenario: パッドをつながずに置いておく
 
 - **WHEN** パッドをつながずに20秒置く
-- **THEN** 使う CPU は1コアの0.5%以下、専用のメモリは10MB以下に収まる
+- **THEN** 使う CPU は1コアの0.15%以下、専用のメモリは4MB以下に収まる
 - **検証**: 自動 real_windows_daemon_stays_light
 - **検証**: 自動 empty_slots_are_read_once_a_second_without_pads
 
