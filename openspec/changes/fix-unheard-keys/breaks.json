@@ -1,0 +1,9 @@
+[
+  {
+    "file": "crates/win/src/capture.rs",
+    "from": "    give_up_raw_keyboard_input();\n",
+    "to": "",
+    "test": "raw_keyboard_input_is_given_up_while_capturing",
+    "confirmed": "c86b5b9b13e3"
+  }
+]

@@ -6,6 +6,7 @@ use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, MAPVK_VK_TO_CHAR, MapVirtualKeyW};
+use windows_sys::Win32::UI::Input::{RAWINPUTDEVICE, RIDEV_REMOVE, RegisterRawInputDevices};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetForegroundWindow, GetWindowThreadProcessId, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, MSG,
     MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, SetWindowsHookExW, UnhookWindowsHookEx,
@@ -32,6 +33,7 @@ pub const SENT_BY_DAEMON: usize = 0x5061_6443;
 /// 終わるまでキーボード全体が効かなくなる。別のウィンドウに移ったら、呼ぶ側が必ずやめさせること。
 // 経緯: bind-any-key / テスト: keys_are_captured_without_reaching_other_programs
 pub fn capture_keys(cancelled: impl Fn() -> bool, watch: impl Fn(&ChordRecorder)) -> Option<Chord> {
+    give_up_raw_keyboard_input();
     // フックを入れてから、押されているキーを調べる。逆だと、間に押されたキーを見落とし、
     // 押したことは伝わったのに離したことを隠して、押されたままにしてしまう。
     // 経緯: bind-any-key / テスト: keys_held_before_recording_are_ignored
@@ -60,6 +62,25 @@ pub fn capture_keys(cancelled: impl Fn() -> bool, watch: impl Fn(&ChordRecorder)
             }
         }
     }
+}
+
+/// このプログラムが、キーボードの生の入力を受け取る登録をしていたら、やめる。
+///
+/// 登録が残っていると、このプログラムのウィンドウが手前にある間、Windows はフックを呼ばない。
+/// 設定画面の土台の Tauri が、起動したときに登録している。設定画面はその入力を使わないので、登録し直さない。
+// 経緯: fix-unheard-keys / テスト: raw_keyboard_input_is_given_up_while_capturing
+fn give_up_raw_keyboard_input() {
+    const DESKTOP: u16 = 1;
+    const KEYBOARD: u16 = 6;
+    let keyboard = RAWINPUTDEVICE {
+        usUsagePage: DESKTOP,
+        usUsage: KEYBOARD,
+        dwFlags: RIDEV_REMOVE,
+        hwndTarget: std::ptr::null_mut(),
+    };
+    // SAFETY: `keyboard` はこの場の変数で、渡す個数と大きさも合っている。
+    // 登録がなければ失敗するだけなので、結果は見ない。
+    unsafe { RegisterRawInputDevices(&keyboard, 1, size_of::<RAWINPUTDEVICE>() as u32) };
 }
 
 /// このプログラムのウィンドウが一番手前にあるか。

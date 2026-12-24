@@ -11,6 +11,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_WIN,
     RegisterHotKey, SendInput, UnregisterHotKey,
 };
+use windows_sys::Win32::UI::Input::{GetRegisteredRawInputDevices, RAWINPUTDEVICE, RegisterRawInputDevices};
 use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, WM_HOTKEY};
 
 static CANCELLED: AtomicBool = AtomicBool::new(false);
@@ -119,4 +120,33 @@ fn symbols_are_read_from_the_keyboard_layout() {
     let comma = Chord::parse("oem_comma").unwrap().key;
     assert_eq!(symbol(comma), Some(','));
     assert!(Key::symbols().filter_map(symbol).count() > 5);
+}
+
+/// 設定画面の土台の Tauri は、起動したときにマウスとキーボードの生の入力を受け取る登録をする。
+#[test]
+fn raw_keyboard_input_is_given_up_while_capturing() {
+    const DESKTOP: u16 = 1;
+    const MOUSE: u16 = 2;
+    const KEYBOARD: u16 = 6;
+    let device = |usage| RAWINPUTDEVICE {
+        usUsagePage: DESKTOP,
+        usUsage: usage,
+        dwFlags: 0,
+        hwndTarget: std::ptr::null_mut(),
+    };
+    let size = size_of::<RAWINPUTDEVICE>() as u32;
+    let registered = || {
+        let mut devices = [device(0); 8];
+        let mut capacity = devices.len() as u32;
+        let count = unsafe { GetRegisteredRawInputDevices(devices.as_mut_ptr(), &mut capacity, size) };
+        devices[..count as usize].iter().map(|device| device.usUsage).collect::<Vec<_>>()
+    };
+    let devices = [device(MOUSE), device(KEYBOARD)];
+    assert_ne!(unsafe { RegisterRawInputDevices(devices.as_ptr(), 2, size) }, 0);
+    assert_eq!(registered(), [MOUSE, KEYBOARD]);
+
+    let capture = start_capture();
+    assert_eq!(registered(), [MOUSE]);
+    type_keys("win+alt+r");
+    assert_eq!(capture.join().unwrap(), Chord::parse("win+alt+r"));
 }
