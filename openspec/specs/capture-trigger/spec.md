@@ -58,6 +58,14 @@
 - **WHEN** −と LB を押した状態でパッドがつながる
 - **THEN** 押し直すまで何も送らない
 - **検証**: 自動 buttons_held_at_connection_do_nothing
+- **検証**: 手動 M8
+
+#### Scenario: トリガーを半分引いたまま接続する
+
+- **WHEN** −を押し、RT を反応する手前まで引いた状態でパッドがつながり、RT の引き具合が揺れる
+- **THEN** RT を戻して引き直すまで何も送らない
+- **検証**: 自動 trigger_half_pulled_at_connection_does_nothing
+- **検証**: 手動 M8
 
 #### Scenario: 別々のパッドで押す
 

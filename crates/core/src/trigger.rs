@@ -12,7 +12,7 @@ const COOLDOWN: Duration = Duration::from_millis(300);
 /// 1台のパッドを見張り、同時押しがそろった瞬間を見つける。
 #[derive(Debug, Default)]
 struct PadWatcher {
-    /// つながった直後は None。最初の状態は「前から押されていた」とみなし、反応しない。
+    /// つながった直後は None。
     previous: Option<Buttons>,
 }
 
@@ -22,8 +22,11 @@ impl PadWatcher {
     /// 使わない設定の間も状態は追い続ける。止めると、再開した瞬間に押しっぱなしのボタンで反応する。
     // 経緯: add-pad-capture / テスト: resuming_while_held_does_nothing
     fn update(&mut self, raw: RawPad, config: &Config) -> Option<Binding> {
-        let current = Buttons::read(raw, self.previous.unwrap_or_default());
-        let previous = self.previous.replace(current)?;
+        // つながった直後は、全部押されていたとみなす。何も押されていないことにすると、半分引いたトリガーが揺れて反応する。
+        // 経緯: fix-half-pulled-trigger / テスト: trigger_half_pulled_at_connection_does_nothing
+        let previous = self.previous.unwrap_or_else(|| Button::ALL.into_iter().collect());
+        let current = Buttons::read(raw, previous);
+        self.previous = Some(current);
 
         if !config.enabled || !current.contains(config.hold.button()) {
             return None;

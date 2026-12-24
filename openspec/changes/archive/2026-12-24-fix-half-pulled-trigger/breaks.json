@@ -1,0 +1,16 @@
+[
+  {
+    "file": "crates/core/src/trigger.rs",
+    "from": "self.previous.unwrap_or_else(|| Button::ALL.into_iter().collect())",
+    "to": "self.previous.unwrap_or_default()",
+    "test": "trigger_half_pulled_at_connection_does_nothing",
+    "confirmed": "62c4d9df8b9b"
+  },
+  {
+    "file": "crates/core/src/trigger.rs",
+    "from": "        let current = Buttons::read",
+    "to": "        if !config.enabled {\n            return None;\n        }\n        let current = Buttons::read",
+    "test": "resuming_while_held_does_nothing",
+    "confirmed": "c15c1e2a26d9"
+  }
+]

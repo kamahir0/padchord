@@ -100,6 +100,16 @@ fn buttons_held_at_connection_do_nothing() {
     assert_eq!(pad.press(BACK | LB), Some(Button::Lb));
 }
 
+#[test]
+fn trigger_half_pulled_at_connection_does_nothing() {
+    let mut pad = Pad::new(Config::default());
+    pad.unplug();
+    assert_eq!(pad.pull_right(BACK, 90), None);
+    assert_eq!(pad.pull_right(BACK, 110), None);
+    assert_eq!(pad.pull_right(BACK, 30), None);
+    assert_eq!(pad.pull_right(BACK, 110), Some(Button::Rt));
+}
+
 fn buttons(fired: Vec<Binding>) -> Vec<Button> {
     fired.into_iter().map(|binding| binding.button).collect()
 }
