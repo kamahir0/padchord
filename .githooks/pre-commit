@@ -1,2 +1,2 @@
 #!/bin/sh
-exec npm run --silent verify
+exec node tools/workflow/verify.mjs --staged

@@ -1,0 +1,16 @@
+[
+  {
+    "file": "crates/core/src/trigger.rs",
+    "from": "        let current = Buttons::read",
+    "to": "        if !config.enabled {\n            return None;\n        }\n        let current = Buttons::read",
+    "test": "resuming_while_held_does_nothing",
+    "confirmed": "c15c1e2a26d9"
+  },
+  {
+    "file": "crates/settings/src/store.rs",
+    "from": "        let draft = self.path.with_extension(\"toml.new\");\n        std::fs::write(&draft, text)?;\n        std::fs::rename(&draft, &self.path)",
+    "to": "        std::fs::write(&self.path, text)",
+    "test": "saving_leaves_only_the_finished_file",
+    "confirmed": "d0be90779773"
+  }
+]

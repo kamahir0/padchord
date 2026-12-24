@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # cargo test から呼ばれ、Windows 用のテストを Wine の上で1件ずつ別のプロセスとして動かす。
+# テストの名前を渡すと、それだけを動かす。この exe になければ何もしない。
 # 1つのプロセスでホットキーの登録を繰り返すと、wineserver（11.23）が落ちて止まるため。
 set -uo pipefail
 exe="$1"
+only="${2:-}"
+[[ "$only" == -* ]] && only= # cargo test --quiet は、名前の代わりに --quiet を渡してくる
 out="$(mktemp)"
 trap 'rm -f "$out"' EXIT
 
@@ -23,6 +26,7 @@ names="$(tr -d '\r' <"$out" | sed -n 's/: test$//p')"
 
 failed=0
 for name in $names; do
+  [[ -z "$only" || "$name" == "$only" ]] || continue
   if run 30 --exact "$name" --nocapture; then
     echo "ok   $name"
   else

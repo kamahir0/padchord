@@ -1,10 +1,35 @@
 {
   "core": "CORE.md",
   "manualChecks": "docs/manual-check.md",
-  "sourceExtensions": [".rs", ".js", ".mjs", ".ts", ".html", ".css", ".sh", ".nsi", ".toml"],
+  "sourceExtensions": [".rs", ".py", ".js", ".mjs", ".ts", ".html", ".css", ".sh", ".nsi", ".toml"],
   "testPaths": ["(^|/)tests/", "\\.test\\.[a-z]+$"],
   "testNamePatterns": ["\\bfn {name}\\s*\\(", "\\btest\\(\\s*[\"'`]{name}[\"'`]"],
+  "docsPaths": ["\\.md$", "^openspec/", "^LICENSE$"],
+  "spikePaths": ["^spike/"],
   "ignore": ["node_modules", "target", "dist", ".git", ".toolchain"],
+  "breakLinks": ["node_modules", ".toolchain"],
+  "breakTests": [
+    {
+      "tests": "^crates/settings/tests/.*\\.mjs$",
+      "run": "node --test --test-reporter=spec --test-name-pattern='^{test}$' crates/settings/tests/*.test.mjs",
+      "failed": "^✖ {test} "
+    },
+    {
+      "tests": "^crates/(daemon/tests/windows|win/tests/capture)\\.rs$",
+      "run": "./scripts/test-windows.sh {test}",
+      "failed": "^FAIL {test}$"
+    },
+    {
+      "tests": "^crates/[^/]+/tests/",
+      "run": "bash -c 'source scripts/env.sh && cargo test --workspace {test}'",
+      "failed": "^test {test} \\.\\.\\. FAILED"
+    },
+    {
+      "tests": "^installer/tests/",
+      "run": "./scripts/test-installer.sh",
+      "failed": "^✖ {test} "
+    }
+  ],
   "verify": [
     [
       "npm run --silent test:workflow",

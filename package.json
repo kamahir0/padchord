@@ -8,6 +8,7 @@
   "scripts": {
     "prepare": "git config core.hooksPath .githooks",
     "check": "node tools/workflow/check.mjs",
+    "break": "node tools/workflow/break.mjs",
     "test:workflow": "node --test tools/workflow/*.test.mjs",
     "test:screen": "node --test crates/settings/tests/*.test.mjs",
     "verify": "node tools/workflow/verify.mjs",

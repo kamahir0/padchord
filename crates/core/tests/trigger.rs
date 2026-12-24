@@ -211,7 +211,9 @@ fn disabled_settings_send_nothing() {
 
 #[test]
 fn resuming_while_held_does_nothing() {
-    let mut pad = Pad::new(Config { enabled: false, ..Config::default() });
+    // 使っている途中で止める。最初から止めておくと、つながった直後の扱いに隠れて、壊れても気づけない。
+    let mut pad = Pad::new(Config::default());
+    pad.config.enabled = false;
     pad.press(BACK | LB);
     pad.config.enabled = true;
     assert_eq!(pad.press(BACK | LB), None);

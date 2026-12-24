@@ -1,3 +1,4 @@
+use std::io::Read;
 use std::path::PathBuf;
 
 use padchord_core::{Button, Config};
@@ -36,8 +37,13 @@ fn saving_leaves_only_the_finished_file() {
     let store = Store::new(folder.file());
     let mut config = Config::default();
     store.save(&config).unwrap();
+    // 常駐が開いて読んでいる途中に保存しても、開いた側には前の中身がそのまま見える。
+    let mut reading = std::fs::File::open(folder.file()).unwrap();
     config.bindings[1].button = Button::Y;
     store.save(&config).unwrap();
+    let mut seen = String::new();
+    reading.read_to_string(&mut seen).unwrap();
+    assert_eq!(seen, Config::default().to_toml());
     assert_eq!(store.load(), Loaded { config, broken: false });
     assert_eq!(std::fs::read_dir(folder.0.join("PadChord")).unwrap().count(), 1);
 }
