@@ -1,4 +1,4 @@
-schema: intent-first
+schema: onegai
 skillsScope: project
 
 context: |

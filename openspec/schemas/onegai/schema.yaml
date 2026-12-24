@@ -1,4 +1,4 @@
-name: intent-first
+name: onegai
 version: 1
 description: 人間の意図を原文で残し、仕様は AI が起こす。設計の判断も proposal にまとめる
 artifacts:
