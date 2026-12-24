@@ -52,6 +52,7 @@
 - **検証**: 自動 keys_can_be_pressed_one_at_a_time
 - **検証**: 自動 pressed_modifiers_are_shown_while_recording
 - **検証**: 自動 keys_pressed_one_at_a_time_reach_no_other_program
+- **検証**: 自動 real_windows_registers_pressed_keys
 - **検証**: 手動 M7
 
 #### Scenario: 押し間違えてやり直す

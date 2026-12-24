@@ -87,7 +87,7 @@ test("real_windows_leaves_no_process_after_closing_settings", async () => {
 // 設定画面の中で受け取れるかは、Wine では分からない。設定画面の土台が動かず、キーの届き方も違う。
 test("real_windows_registers_pressed_keys", async () => {
   await openSettings();
-  const [waiting, registered] = powershell(`
+  const [waiting, together, oneByOne, alone] = powershell(`
     [Console]::OutputEncoding = [Text.Encoding]::UTF8
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     Add-Type -Namespace Win -Name Input -MemberDefinition '
@@ -105,20 +105,37 @@ test("real_windows_registers_pressed_keys", async () => {
       Start-Sleep -Milliseconds 500
     }
     if (-not $button) { 'no RB button'; exit }
-    $area = $button.Current.BoundingRectangle
-    [Win.Input]::SetCursorPos($area.X + $area.Width / 2, $area.Y + $area.Height / 2) | Out-Null
-    [Win.Input]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-    [Win.Input]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    function Start-Recording {
+      $area = $button.Current.BoundingRectangle
+      [Win.Input]::SetCursorPos($area.X + $area.Width / 2, $area.Y + $area.Height / 2) | Out-Null
+      [Win.Input]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+      [Win.Input]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+      Start-Sleep 1
+    }
+    function Send-Key($key, $flags) { [Win.Input]::keybd_event($key, 0, $flags, [UIntPtr]::Zero); Start-Sleep -Milliseconds 50 }
+    $down = 0
+    $up = 2
+    Start-Recording
+    $button.Current.Name
+    foreach ($key in 0xA2, 0xA0, 0x78) { Send-Key $key $down }
+    foreach ($key in 0x78, 0xA0, 0xA2) { Send-Key $key $up }
     Start-Sleep 1
     $button.Current.Name
-    foreach ($key in 0xA2, 0xA0, 0x78) { [Win.Input]::keybd_event($key, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 50 }
-    foreach ($key in 0x78, 0xA0, 0xA2) { [Win.Input]::keybd_event($key, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 50 }
+    Start-Recording
+    foreach ($key in 0x5B, 0xA4, 0x52) { Send-Key $key $down; Send-Key $key $up }
+    Start-Sleep 1
+    $button.Current.Name
+    Start-Recording
+    Send-Key 0x79 $down
+    Send-Key 0x79 $up
     Start-Sleep 1
     $button.Current.Name`).split(/\r?\n/);
   await closeSettings();
   assert.match(waiting, /キーを押してください/);
-  assert.match(registered, /Ctrl \+ Shift \+ F9/);
-  assert.match(readFileSync(config, "utf8"), /ctrl\+shift\+f9/);
+  assert.match(together, /: Ctrl \+ Shift \+ F9。/);
+  assert.match(oneByOne, /: Win \+ Alt \+ R。/);
+  assert.match(alone, /: F10。/);
+  assert.match(readFileSync(config, "utf8"), /"f10"/);
 });
 
 test("real_windows_daemon_stays_light", (t) => {
