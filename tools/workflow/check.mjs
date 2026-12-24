@@ -7,7 +7,9 @@ import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from "
 import { delimiter, extname, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const REQUIRED_SECTIONS = ["要望の原文", "解釈", "判断", "仮決め", "壊してはいけないこと"];
+const REQUIRED_SECTIONS = ["お願いの原文", "解釈", "判断", "仮決め", "壊してはいけないこと"];
+/** 前の版での呼び名。しまった変更記録は書き換えないので、今も読めるようにする。 */
+const FORMER_TITLES = { お願いの原文: "要望の原文" };
 const ASSUMPTIONS = "先に確かめること";
 const REVIEW = "別の AI のレビュー";
 const UNVERIFIED = "確かめていないこと";
@@ -99,7 +101,7 @@ function section(markdown, title) {
 const unchecked = (markdown) =>
   [...(markdown ?? "").matchAll(/^\s*(?:[-*+]|\d+\.)\s*\[\s*\]\s*(.+)$/gm)].map((m) => m[1]);
 
-/** 記録へのリンクで済ませず、報告に直接書くこと。 */
+/** 変更記録へのリンクで済ませず、報告に直接書くこと。 */
 export function toReport(proposal) {
   const lines = (title) => (section(proposal, title) ?? "").split("\n").filter(Boolean);
   return [
@@ -176,7 +178,7 @@ export function fingerprint(root, config) {
   return hash.digest("hex");
 }
 
-/** この決まりができる前にしまった記録には、後から足した節がない。新しくしまうときは checkCommit が求める。 */
+/** この決まりができる前にしまった変更記録には、後から足した節がない。新しくしまうときは checkCommit が求める。 */
 const isOldRecord = (dir, proposal) => !isWorking(dir) && section(proposal, ASSUMPTIONS) === undefined;
 
 /** problems は直すまで進めないもの、pending は作業中の変更をしまうまでに埋めるもの。 */
@@ -206,7 +208,8 @@ export function checkTree(root) {
   for (const [name, dir] of records) {
     const proposal = read(root, `${dir}/proposal.md`);
     for (const title of REQUIRED_SECTIONS) {
-      if (!section(proposal, title)) problems.push(`${dir}/proposal.md: 「${title}」が空（${name}）`);
+      if (section(proposal, title) || section(proposal, FORMER_TITLES[title] ?? title)) continue;
+      problems.push(`${dir}/proposal.md: 「${title}」が空（${name}）`);
     }
     if (isOldRecord(dir, proposal)) continue;
     const found = isWorking(dir) ? pending : problems;
@@ -219,15 +222,16 @@ export function checkTree(root) {
     }
   }
 
-  // しまった記録の仕様は当時の写しなので、今の仕様と作業中の差分だけを見る。
+  // しまった変更記録の仕様は当時の写しなので、今の仕様と作業中の差分だけを見る。
   const specs = files.filter((path) =>
     /^openspec\/(specs|changes\/(?!archive\/)[^/]+\/specs)\/.*\.md$/.test(path),
   );
-  const covers = (paths, id) => new RegExp(`根幹:[^）)\\n]*\\b${id}\\b`).test(paths.map((path) => read(root, path)).join("\n"));
+  // 「根幹」は、前の版での要件の呼び名。
+  const covers = (paths, id) => new RegExp(`(?:要件|根幹):[^）)\\n]*\\b${id}\\b`).test(paths.map((path) => read(root, path)).join("\n"));
   const archived = files.filter((path) => /^openspec\/changes\/archive\/[^/]+\/specs\/.*\.md$/.test(path));
   for (const [, id] of withoutComments(read(root, config.core)).matchAll(/^- \*\*(C\d+)\*\*/gm)) {
     if (covers(specs, id)) continue;
-    // 一度も作っていない根幹は、これから作るもの。前にあった仕様が消えたときだけ止める。
+    // 一度も作っていない要件は、これから作るもの。前にあった仕様が消えたときだけ止める。
     if (!covers(archived, id)) pending.push(`${config.core}: ${id} はまだ作っていない`);
     else (working ? pending : problems).push(`${config.core}: ${id} に対応する仕様がなくなった`);
   }
@@ -282,7 +286,7 @@ export function checkTree(root) {
           proven.splice(seen, 1);
           continue;
         }
-        const target = isWorking(record) || !working ? change : "<作業中の記録>";
+        const target = isWorking(record) || !working ? change : "<作業中の変更記録>";
         (isWorking(record) || planned.has(site(path, test)) ? pending : problems).push(
           `${at}: ${test} が落ちるのをまだ見ていない。${target} の breaks.json に壊し方を書き、npm run break -- ${target}`,
         );
@@ -334,7 +338,7 @@ export function checkCommit(root, message) {
       config.sourceExtensions.includes(extname(path)) && !isTestPath(config, path) && !matches(config.spikePaths, path),
   );
   if (builds && !trailer("Unrelated")) {
-    // 変更の名前があればその記録だけを見る。なければ、作業中のどれの続きか分からないので全部を見る。
+    // 変更の名前があればその変更記録だけを見る。なければ、作業中のどれの続きか分からないので全部を見る。
     const dirs = records.has(change) ? [records.get(change)] : [...records.values()];
     const waiting = dirs
       .filter(isWorking)
@@ -389,7 +393,7 @@ main(import.meta.url, ([flag, file]) => {
   for (const item of pending) console.log(`… 残り: ${item}`);
   for (const problem of problems) console.error(`✗ ${problem}`);
   if (problems.length > 0) process.exitCode = 1;
-  else if (!flag) console.log("✓ 経緯・仕様・テストの対応");
+  else if (!flag) console.log("✓ 変更記録・仕様・テストの対応");
   else {
     for (const line of newlyArchived(root).flatMap((path) => toReport(read(root, path)))) console.log(`→ 報告に直接書く: ${line}`);
   }

@@ -1,6 +1,6 @@
-// 変更記録の breaks.json に書いた壊し方を1つずつ試し、名指ししたテストが落ちるのを見届ける。
+// 変更記録の breaks.json に書いた壊し方を1つずつ試し、名指ししたテストが落ちるのを確かめる。
 //   npm run break            作業中の変更すべて
-//   npm run break -- <名前>  その変更だけ（しまった記録でもよい）
+//   npm run break -- <名前>  その変更だけ（しまった変更記録でもよい）
 // 壊すのは一時フォルダの写しだけで、作業ツリーのソースには触らない。
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -88,7 +88,7 @@ function tryBreak(copy, config, tests, { file, from, to, test }) {
   return undefined;
 }
 
-/** 失敗した件数を返す。見届けたものには印を付ける。 */
+/** 失敗した件数を返す。落ちたものには印を付ける。 */
 export function proveBreaks(root, only, log = console.log) {
   const config = loadConfig(root);
   const records = changeRecords(root);
@@ -102,7 +102,7 @@ export function proveBreaks(root, only, log = console.log) {
   );
   if (rest.length === 0) {
     const total = plans.reduce((sum, { breaks }) => sum + breaks.length, 0);
-    log(total > 0 ? `✓ ${total} 件とも見届け済み` : "試す壊し方がない（作業中の記録に breaks.json がないか、空）");
+    log(total > 0 ? `✓ ${total} 件とも、壊すと落ちるのを確認済み` : "試す壊し方がない（作業中の変更記録に breaks.json がないか、空）");
     return 0;
   }
 

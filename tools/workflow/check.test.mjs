@@ -22,7 +22,7 @@ const OLD_PROPOSAL = sections("要望の原文", "解釈", "判断", "仮決め"
 const PROPOSAL = `${OLD_PROPOSAL}\n${sections("先に確かめること", "別の AI のレビュー", "確かめていないこと")}`;
 const unconfirmed = PROPOSAL.replace("## 先に確かめること\n\n> 中身", "## 先に確かめること\n\n- [ ] 実物で反応する");
 const spec = (verify) =>
-  `### Requirement: 反応\n\n1回だけ反応する MUST（根幹: C1）\n\n#### Scenario: 押す\n\n- **WHEN** 押す\n- **THEN** 反応する\n${verify}\n`;
+  `### Requirement: 反応\n\n1回だけ反応する MUST（要件: C1）\n\n#### Scenario: 押す\n\n- **WHEN** 押す\n- **THEN** 反応する\n${verify}\n`;
 
 let root;
 // git フックの中で走っても、本物の repo ではなく一時フォルダを見るようにする。
@@ -56,13 +56,13 @@ const CLEAN = { problems: [], pending: [] };
 
 test("そろっていれば問題なし", () => assert.deepEqual(checkTree(root), CLEAN));
 
-test("まだ作っていない根幹は、残りとして知らせるだけにする", () => {
+test("まだ作っていない要件は、残りとして知らせるだけにする", () => {
   write("CORE.md", "- **C1** 反応する\n- **C10** 静か\n");
   assert.deepEqual(checkTree(root), { problems: [], pending: ["CORE.md: C10 はまだ作っていない"] });
 });
 
-test("前にあった根幹の仕様が消えたら止める", () => {
-  write("openspec/changes/archive/2026-01-02-add-pad/specs/pad/spec.md", spec("").replace("C1", "C1, C2"));
+test("前にあった要件の仕様が消えたら、前の版の書き方でも止める", () => {
+  write("openspec/changes/archive/2026-01-02-add-pad/specs/pad/spec.md", spec("").replace("要件: C1", "根幹: C1, C2"));
   write("CORE.md", "- **C1** 反応する\n- **C2** 静か\n");
   onlyProblem(/C2 に対応する仕様がなくなった/);
 });
@@ -145,9 +145,9 @@ test("コメントに守るテストが書かれていない", () => {
   onlyProblem(/「テスト:」か「手動:」がない/);
 });
 
-test("ひな形のままの要望は空とみなす", () => {
+test("ひな形のままのお願いは空とみなす", () => {
   write("openspec/changes/x/proposal.md", PROPOSAL.replace("> 中身", "> <!-- 人間の言葉をそのまま -->"));
-  onlyProblem(/「要望の原文」が空/);
+  onlyProblem(/「お願いの原文」が空/);
 });
 
 const commitBase = () => {
@@ -156,7 +156,7 @@ const commitBase = () => {
   git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "base");
 };
 
-test("根幹の変更には人間の発言が要る", () => {
+test("要件の変更には人間の発言が要る", () => {
   commitBase();
   write("CORE.md", "- **C1** 変えた\n");
   git("add", "-A");
@@ -220,7 +220,7 @@ test("壊して落ちるのを見たテストだけを、守られていると�
   assert.match(pending(), /まだ見ていない/);
   write("openspec/changes/x/breaks.json", JSON.stringify([stamped]));
   assert.equal(pending(), "");
-  // 見届けた後に壊し方かテストの中身を変えたら、見直しになる。
+  // 落ちるのを確かめた後に壊し方かテストの中身を変えたら、見直しになる。
   write("openspec/changes/x/breaks.json", JSON.stringify([{ ...stamped, to: "c" }]));
   assert.match(pending(), /まだ見ていない/);
   write("openspec/changes/x/breaks.json", JSON.stringify([stamped]));
@@ -244,14 +244,14 @@ test("前提を確かめる前に、作り始めない", () => {
   assert.deepEqual(checkCommit(root, "実装"), []);
 });
 
-test("古い形の記録を、新しくしまうことはできない", () => {
+test("古い形の変更記録を、新しくしまうことはできない", () => {
   commitBase();
   write("openspec/changes/archive/2026-01-03-x/proposal.md", OLD_PROPOSAL);
   git("add", "-A");
   assert.match(checkCommit(root, "しまう")[0], /「先に確かめること」がない/);
 });
 
-test("やり残しのある記録を、しまうことはできない", () => {
+test("やり残しのある変更記録を、しまうことはできない", () => {
   commitBase();
   const dir = "openspec/changes/archive/2026-01-03-x";
   const entry = { file: "src/a.rs", from: "a", to: "b", test: "fires_once" };
@@ -272,7 +272,7 @@ test("確かめていない前提は、箇条書きの書き方が違っても�
   }
 });
 
-test("しまった記録のテストを変えたら、作業中の記録で見届け直す", () => {
+test("しまった変更記録のテストを変えたら、作業中の変更記録で確かめ直す", () => {
   const entry = { file: "src/a.rs", from: "a", to: "b", test: "fires_once" };
   const old = "openspec/changes/archive/2026-01-02-add-pad";
   write(`${old}/proposal.md`, PROPOSAL);
@@ -281,7 +281,7 @@ test("しまった記録のテストを変えたら、作業中の記録で見�
   write("tests/a.rs", "fn fires_once() { return; }\n");
   onlyProblem(/まだ見ていない.*npm run break -- add-pad/);
   write("openspec/changes/x/proposal.md", PROPOSAL);
-  onlyProblem(/作業中の記録/);
+  onlyProblem(/作業中の変更記録/);
   write("openspec/changes/x/breaks.json", JSON.stringify([entry]));
   assert.deepEqual(checkTree(root).problems, []);
 });
@@ -346,7 +346,7 @@ test("テスト用の画像を足すだけなら、変更記録は要らない",
 
 test("報告に直接書くことを取り出す", () => {
   const proposal = (unverified) =>
-    `${sections("要望の原文")}\n## 仮決め\n\n- 【見える】名前は Pad\n- 内部の待ちは 1 秒\n\n## 確かめていないこと\n\n${unverified}\n`;
+    `${sections("お願いの原文")}\n## 仮決め\n\n- 【見える】名前は Pad\n- 内部の待ちは 1 秒\n\n## 確かめていないこと\n\n${unverified}\n`;
   assert.deepEqual(toReport(proposal("- 実機での速さ")), ["- 【見える】名前は Pad", "- 実機での速さ"]);
   assert.deepEqual(toReport(proposal("なし")), ["- 【見える】名前は Pad"]);
 });

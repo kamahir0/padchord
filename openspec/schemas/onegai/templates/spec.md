@@ -8,7 +8,7 @@
 
 ### Requirement: <!-- 名前 -->
 
-<!-- 動作。SHALL か MUST を含める -->（根幹: C1）
+<!-- 動作。SHALL か MUST を含める -->（要件: C1）
 
 #### Scenario: <!-- 名前 -->
 

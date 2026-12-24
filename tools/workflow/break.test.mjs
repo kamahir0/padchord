@@ -58,7 +58,7 @@ test("壊すと落ちるテストには印を付け、元のソースには触�
   // 印があれば、もう動かさない。
   logs = [];
   assert.equal(proveBreaks(root, "x", (line) => logs.push(line)), 0);
-  assert.deepEqual(logs, ["✓ 1 件とも見届け済み"]);
+  assert.deepEqual(logs, ["✓ 1 件とも、壊すと落ちるのを確認済み"]);
 });
 
 test("壊しても通るテストは認めない", () => {
@@ -118,7 +118,7 @@ test("同時に2つは動かさない", () => {
   }
 });
 
-test("ない記録の名前は、成功にしない", () => {
+test("ない変更記録の名前は、成功にしない", () => {
   assert.throws(() => proveBreaks(root, "gone"), /gone がない/);
 });
 
