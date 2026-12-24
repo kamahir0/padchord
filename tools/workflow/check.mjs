@@ -229,8 +229,20 @@ export function checkTree(root) {
   // 「根幹」は、前の版での要件の呼び名。
   const covers = (paths, id) => new RegExp(`(?:要件|根幹):[^）)\\n]*\\b${id}\\b`).test(paths.map((path) => read(root, path)).join("\n"));
   const archived = files.filter((path) => /^openspec\/changes\/archive\/[^/]+\/specs\/.*\.md$/.test(path));
-  if (!existsSync(join(root, config.requirements))) problems.push(`要件のファイル ${config.requirements} がない`);
-  for (const [, id] of withoutComments(read(root, config.requirements)).matchAll(/^- \*\*(C\d+)\*\*/gm)) {
+  const required = [...withoutComments(read(root, config.requirements)).matchAll(/^- \*\*(C\d+)\*\*/gm)].map(([, id]) => id);
+  const hasRequirements = existsSync(join(root, config.requirements));
+  if (!hasRequirements) problems.push(`要件のファイル ${config.requirements} がない`);
+  // 書き方が崩れた要件は、数えられないまま検査から外れる。仕様が指す番号と比べて見つける。
+  const cited = new Map(
+    specs.flatMap((path) =>
+      [...read(root, path).matchAll(/(?:要件|根幹):[^）)\n]*/g)].flatMap(([list]) => (list.match(/\bC\d+\b/g) ?? []).map((id) => [id, path])),
+    ),
+  );
+  for (const [id, path] of hasRequirements ? cited : []) {
+    if (required.includes(id)) continue;
+    (working ? pending : problems).push(`${config.requirements}: ${id} が見つからない（${path} が指している）。「- **${id}** 〜」の形で書く。やめた要件なら、仕様からも外す`);
+  }
+  for (const id of required) {
     if (covers(specs, id)) continue;
     // 一度も作っていない要件は、これから作るもの。前にあった仕様が消えたときだけ止める。
     if (!covers(archived, id)) pending.push(`${config.requirements}: ${id} はまだ作っていない`);

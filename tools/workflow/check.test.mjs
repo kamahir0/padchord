@@ -61,6 +61,19 @@ test("要件のファイルがなければ止める", () => {
   onlyProblem(/要件のファイル REQUIREMENTS\.md がない/);
 });
 
+test("仕様が指す要件が見つからなければ、書き方が崩れたとみて止める", () => {
+  write("openspec/specs/sound/spec.md", spec("- **検証**: 自動 fires_once").replace("要件: C1", "根幹: C1、合意: add-pad"));
+  for (const text of ["- C1: 反応する\n", "", "<!--\n- **C1** 反応する\n-->\n"]) {
+    write("REQUIREMENTS.md", text);
+    onlyProblem(/REQUIREMENTS\.md: C1 が見つからない/);
+  }
+  // 要件をやめる作業の途中では、仕様のほうが後から変わる。
+  write("openspec/changes/remove-pad/proposal.md", PROPOSAL);
+  const { problems, pending } = checkTree(root);
+  assert.deepEqual(problems, []);
+  assert.match(pending.join("\n"), /REQUIREMENTS\.md: C1 が見つからない/);
+});
+
 test("まだ作っていない要件は、残りとして知らせるだけにする", () => {
   write("REQUIREMENTS.md", "- **C1** 反応する\n- **C10** 静か\n");
   assert.deepEqual(checkTree(root), { problems: [], pending: ["REQUIREMENTS.md: C10 はまだ作っていない"] });
