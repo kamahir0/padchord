@@ -44,7 +44,7 @@ Game Bar 側でショートカットを変えているなら、同じキーを�
 
 ## 開発
 
-- 守るべきこと: [CORE.md](CORE.md)
+- 守るべきこと: [REQUIREMENTS.md](REQUIREMENTS.md)
 - 進め方: [docs/workflow.md](docs/workflow.md)
 - 人間が実物で確かめる項目: [docs/manual-check.md](docs/manual-check.md)
 - 変更履歴: [CHANGELOG.md](CHANGELOG.md)

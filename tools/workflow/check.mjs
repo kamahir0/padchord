@@ -16,7 +16,7 @@ const UNVERIFIED = "確かめていないこと";
 
 const CONFIG = "workflow.config.json";
 const DEFAULTS = {
-  core: "CORE.md",
+  requirements: "REQUIREMENTS.md",
   manualChecks: "docs/manual-check.md",
   docsPaths: ["\\.md$", "^openspec/", "^LICENSE$"],
   spikePaths: ["^spike/"],
@@ -229,11 +229,12 @@ export function checkTree(root) {
   // 「根幹」は、前の版での要件の呼び名。
   const covers = (paths, id) => new RegExp(`(?:要件|根幹):[^）)\\n]*\\b${id}\\b`).test(paths.map((path) => read(root, path)).join("\n"));
   const archived = files.filter((path) => /^openspec\/changes\/archive\/[^/]+\/specs\/.*\.md$/.test(path));
-  for (const [, id] of withoutComments(read(root, config.core)).matchAll(/^- \*\*(C\d+)\*\*/gm)) {
+  if (!existsSync(join(root, config.requirements))) problems.push(`要件のファイル ${config.requirements} がない`);
+  for (const [, id] of withoutComments(read(root, config.requirements)).matchAll(/^- \*\*(C\d+)\*\*/gm)) {
     if (covers(specs, id)) continue;
     // 一度も作っていない要件は、これから作るもの。前にあった仕様が消えたときだけ止める。
-    if (!covers(archived, id)) pending.push(`${config.core}: ${id} はまだ作っていない`);
-    else (working ? pending : problems).push(`${config.core}: ${id} に対応する仕様がなくなった`);
+    if (!covers(archived, id)) pending.push(`${config.requirements}: ${id} はまだ作っていない`);
+    else (working ? pending : problems).push(`${config.requirements}: ${id} に対応する仕様がなくなった`);
   }
   for (const path of specs) {
     const capability = path.match(/^openspec\/specs\/(.+)\/spec\.md$/)?.[1];
@@ -320,8 +321,8 @@ export function checkCommit(root, message) {
   const records = changeRecords(root);
   const change = trailer("Change");
 
-  if (changed.includes(config.core) && !trailer("Core-Approved")) {
-    problems.push(`${config.core} を変えるには「Core-Approved: <人間の発言>」が要る`);
+  if (changed.includes(config.requirements) && !trailer("Requirements-Approved")) {
+    problems.push(`${config.requirements} を変えるには「Requirements-Approved: <人間の発言>」が要る`);
   }
 
   const touchedTests = staged("--numstat", "--diff-filter=a")

@@ -1,5 +1,5 @@
 {
-  "core": "CORE.md",
+  "requirements": "REQUIREMENTS.md",
   "manualChecks": "docs/manual-check.md",
   "sourceExtensions": [".rs", ".py", ".js", ".mjs", ".ts", ".html", ".css", ".sh", ".nsi", ".toml"],
   "testPaths": ["(^|/)tests/", "\\.test\\.[a-z]+$"],

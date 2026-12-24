@@ -7,7 +7,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { breakStamp, checkCommit, checkTree, fingerprint, testBody, toReport } from "./check.mjs";
 
 const CONFIG = {
-  core: "CORE.md",
+  requirements: "REQUIREMENTS.md",
   manualChecks: "docs/manual-check.md",
   sourceExtensions: [".rs"],
   testPaths: ["(^|/)tests/"],
@@ -37,7 +37,7 @@ beforeEach(() => {
   for (const key of Object.keys(process.env)) if (key.startsWith("GIT_")) delete process.env[key];
   root = mkdtempSync(join(tmpdir(), "workflow-"));
   write("workflow.config.json", JSON.stringify(CONFIG));
-  write("CORE.md", "- **C1** 反応する\n");
+  write("REQUIREMENTS.md", "- **C1** 反応する\n");
   write("docs/manual-check.md", "## M1 実物で見る\n");
   write("tests/a.rs", "fn fires_once() {}\n");
   write("openspec/specs/pad/spec.md", spec("- **検証**: 自動 fires_once"));
@@ -56,19 +56,24 @@ const CLEAN = { problems: [], pending: [] };
 
 test("そろっていれば問題なし", () => assert.deepEqual(checkTree(root), CLEAN));
 
+test("要件のファイルがなければ止める", () => {
+  rmSync(join(root, "REQUIREMENTS.md"));
+  onlyProblem(/要件のファイル REQUIREMENTS\.md がない/);
+});
+
 test("まだ作っていない要件は、残りとして知らせるだけにする", () => {
-  write("CORE.md", "- **C1** 反応する\n- **C10** 静か\n");
-  assert.deepEqual(checkTree(root), { problems: [], pending: ["CORE.md: C10 はまだ作っていない"] });
+  write("REQUIREMENTS.md", "- **C1** 反応する\n- **C10** 静か\n");
+  assert.deepEqual(checkTree(root), { problems: [], pending: ["REQUIREMENTS.md: C10 はまだ作っていない"] });
 });
 
 test("前にあった要件の仕様が消えたら、前の版の書き方でも止める", () => {
   write("openspec/changes/archive/2026-01-02-add-pad/specs/pad/spec.md", spec("").replace("要件: C1", "根幹: C1, C2"));
-  write("CORE.md", "- **C1** 反応する\n- **C2** 静か\n");
+  write("REQUIREMENTS.md", "- **C1** 反応する\n- **C2** 静か\n");
   onlyProblem(/C2 に対応する仕様がなくなった/);
 });
 
 test("作業中の差分も仕様として数える", () => {
-  write("CORE.md", "- **C1** 反応する\n- **C2** 静か\n");
+  write("REQUIREMENTS.md", "- **C1** 反応する\n- **C2** 静か\n");
   write("openspec/changes/quiet/proposal.md", PROPOSAL);
   write("openspec/changes/quiet/specs/pad/spec.md", spec("- **検証**: 手動 M1").replace("C1", "C2"));
   assert.deepEqual(checkTree(root), CLEAN);
@@ -96,7 +101,7 @@ test("消す仕様には検証の行を求めない", () => {
 });
 
 test("作業中の不足は残りとして数え、止めない", () => {
-  write("CORE.md", "- **C1** 反応する\n- **C2** 静か\n- **C3** 速い\n");
+  write("REQUIREMENTS.md", "- **C1** 反応する\n- **C2** 静か\n- **C3** 速い\n");
   write("openspec/changes/quiet/proposal.md", PROPOSAL);
   write("openspec/changes/quiet/specs/pad/spec.md", spec("- **検証**: 自動 later").replace("C1", "C2"));
   const { problems, pending } = checkTree(root);
@@ -158,10 +163,10 @@ const commitBase = () => {
 
 test("要件の変更には人間の発言が要る", () => {
   commitBase();
-  write("CORE.md", "- **C1** 変えた\n");
+  write("REQUIREMENTS.md", "- **C1** 変えた\n");
   git("add", "-A");
-  assert.match(checkCommit(root, "変更")[0], /Core-Approved/);
-  assert.deepEqual(checkCommit(root, "変更\n\nCore-Approved: 「C1 を変えて」"), []);
+  assert.match(checkCommit(root, "変更")[0], /Requirements-Approved/);
+  assert.deepEqual(checkCommit(root, "変更\n\nRequirements-Approved: 「C1 を変えて」"), []);
 });
 
 test("既存テストの変更には変更記録が要る", () => {
@@ -330,11 +335,11 @@ test("設定の足りない項目は、名前を伝える", () => {
   assert.throws(() => checkTree(root), /sourceExtensions、testNamePatterns がない/);
 });
 
-test("空の Core-Approved は認めない", () => {
+test("空の Requirements-Approved は認めない", () => {
   commitBase();
-  write("CORE.md", "- **C1** 変えた\n");
+  write("REQUIREMENTS.md", "- **C1** 変えた\n");
   git("add", "-A");
-  assert.match(checkCommit(root, "変更\n\nCore-Approved:\n# Please enter")[0], /Core-Approved/);
+  assert.match(checkCommit(root, "変更\n\nRequirements-Approved:\n# Please enter")[0], /Requirements-Approved/);
 });
 
 test("テスト用の画像を足すだけなら、変更記録は要らない", () => {

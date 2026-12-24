@@ -28,6 +28,7 @@ beforeEach(() => {
     "workflow.config.json",
     JSON.stringify({ sourceExtensions: [".sh"], testPaths: ["^tests/"], testNamePatterns: ["{name}"], verify: ["sh tests/run.sh"] }),
   );
+  write("REQUIREMENTS.md", "");
   write("tests/run.sh", "grep -q ok node_modules/dep\n");
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));

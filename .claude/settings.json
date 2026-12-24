@@ -1,5 +1,5 @@
 {
   "permissions": {
-    "deny": ["Edit(/CORE.md)"]
+    "deny": ["Edit(/REQUIREMENTS.md)"]
   }
 }
