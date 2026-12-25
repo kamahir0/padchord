@@ -5,9 +5,23 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fingerprint, loadConfig, toolEnv } from "./check.mjs";
 
+/** 始められないときは、読む人が直せるように1行で知らせて終わる。 */
+function need(get, message) {
+  try {
+    return get();
+  } catch (error) {
+    console.error(`✗ ${message ?? error.message}`);
+    process.exit(1);
+  }
+}
+
 const root = process.cwd();
-const config = loadConfig(root);
-const passedPath = execFileSync("git", ["rev-parse", "--git-path", "workflow-verified"], { encoding: "utf8" }).trim();
+const config = need(() => loadConfig(root));
+// 前に全部通ったことは、git のフォルダの中に覚える。
+const passedPath = need(
+  () => execFileSync("git", ["rev-parse", "--git-path", "workflow-verified"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(),
+  "git リポジトリの中で動かす。git の外では、workflow.config.json の verify にあるコマンドを直接動かす",
+);
 const before = fingerprint(root, config);
 const committing = process.argv.includes("--staged");
 const skipTests = committing && existsSync(passedPath) && readFileSync(passedPath, "utf8") === before;
@@ -17,7 +31,7 @@ if (!skipTests) rmSync(passedPath, { force: true });
 const groups = [
   [
     "node tools/workflow/check.mjs",
-    "OPENSPEC_TELEMETRY=0 openspec validate --all --strict --no-interactive",
+    "node tools/workflow/openspec.mjs validate --all --strict --no-interactive",
   ],
   ...(skipTests ? [] : config.verify),
 ];

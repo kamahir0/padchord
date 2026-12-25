@@ -6,13 +6,13 @@
     "node": ">=22.20.0"
   },
   "scripts": {
-    "prepare": "git config core.hooksPath .githooks",
+    "prepare": "node tools/workflow/hooks.mjs",
     "check": "node tools/workflow/check.mjs",
     "break": "node tools/workflow/break.mjs",
     "test:workflow": "node --test tools/workflow/*.test.mjs",
     "test:screen": "node --test crates/settings/tests/*.test.mjs",
     "verify": "node tools/workflow/verify.mjs",
-    "openspec": "OPENSPEC_TELEMETRY=0 openspec"
+    "openspec": "node tools/workflow/openspec.mjs"
   },
   "devDependencies": {
     "@fission-ai/openspec": "2.4.2",

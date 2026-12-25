@@ -4,10 +4,10 @@
 // 壊すのは一時フォルダの写しだけで、作業ツリーのソースには触らない。
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative, sep } from "node:path";
-import { breakStamp, changeRecords, isWorking, joinTests, loadConfig, main, readBreaks, readTests, testBody, toolEnv, walk } from "./check.mjs";
+import { breakStamper, changeRecords, isWorking, loadConfig, main, readBreaks, readTests, testBody, toolEnv, walk } from "./check.mjs";
 
 /** 写しの場所。前回のビルド結果が使えるように、いつも同じにする。 */
 export const copyPath = (root) =>
@@ -15,11 +15,24 @@ export const copyPath = (root) =>
 
 const isInside = (dir, path) => path.startsWith(dir + sep);
 
+/**
+ * 写しから、前回のソースを消す。見ないフォルダ（写しの中でできたビルド結果）は、どの深さにあっても残す。
+ * ただし、元でフォルダでなくなった場所は、中のビルド結果ごと消す。残すと、次に写すときにぶつかる。
+ */
+function clear(copy, root, ignore) {
+  for (const entry of readdirSync(copy, { withFileTypes: true })) {
+    if (ignore.includes(entry.name)) continue;
+    const full = join(copy, entry.name);
+    const origin = join(root, entry.name);
+    const stays = entry.isDirectory() && lstatSync(origin, { throwIfNoEntry: false })?.isDirectory();
+    if (stays) clear(full, origin, ignore);
+    else rmSync(full, { recursive: true });
+  }
+}
+
 function copyTree(root, config) {
   const copy = copyPath(root);
-  for (const name of readdirSync(copy)) {
-    if (!config.ignore.includes(name)) rmSync(join(copy, name), { recursive: true });
-  }
+  clear(copy, root, config.ignore);
   for (const name of readdirSync(root)) {
     if (config.ignore.includes(name)) continue;
     cpSync(join(root, name), join(copy, name), {
@@ -59,7 +72,8 @@ function link(root, copy, name) {
 
 /** 試した結果。落ちるのを見られなかった理由を返し、見られたら undefined。 */
 function tryBreak(copy, config, tests, { file, from, to, test }) {
-  if (/['"\\$`()[\]{}*+?|^.]/.test(test)) return "テストの名前に、半角の記号がある。動かし方の中で別の意味になるので外す";
+  // 引用符の中に書くか外に書くかで意味が変わる記号は、どう書かれていても安全な入れ方がない。
+  if (/['"\\$`]/.test(test)) return "テストの名前に、「'」「\"」「`」「$」「\\」のどれかがある。動かし方の中で別の意味になるので、名前から外す";
   const at = tests.find(([, source]) => testBody(config, source, test) !== undefined)?.[0];
   if (!at) return "そのテストがない";
   const runner = config.breakTests.find(({ tests: pattern }) => new RegExp(pattern).test(at));
@@ -71,7 +85,9 @@ function tryBreak(copy, config, tests, { file, from, to, test }) {
   const count = original.split(from).length - 1;
   if (count !== 1) return `「from」が ${file} に ${count} か所ある。1か所に決まるように書く`;
 
-  const fill = (text) => text.replaceAll("{test}", () => test);
+  // 動かし方も落ちたときの表示も、名前を正規表現として読む。「.」や「(」が、その文字そのものに合うようにする。
+  const literal = test.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const fill = (text) => text.replaceAll("{test}", () => literal);
   const run = () => {
     const { status, stdout, stderr } = spawnSync(fill(runner.run), { cwd: copy, env: toolEnv(copy), shell: true, encoding: "utf8" });
     return { status, output: `${stdout}${stderr}` };
@@ -95,10 +111,10 @@ export function proveBreaks(root, only, log = console.log) {
   if (only && !records.has(only)) throw new Error(`変更記録 ${only} がない`);
   const dirs = only ? [records.get(only)] : [...records.values()].filter(isWorking);
   const tests = readTests(root, config, walk(root, config.ignore));
-  const stamp = (entry) => breakStamp(entry, testBody(config, joinTests(tests), entry.test));
+  const stamps = breakStamper(config, tests);
   const plans = dirs.map((dir) => ({ dir, breaks: readBreaks(root, dir) }));
   const rest = plans.flatMap(({ dir, breaks }) =>
-    breaks.filter((entry) => entry.confirmed !== stamp(entry)).map((entry) => ({ dir, entry })),
+    breaks.filter((entry) => !stamps(entry).includes(entry.confirmed)).map((entry) => ({ dir, entry })),
   );
   if (rest.length === 0) {
     const total = plans.reduce((sum, { breaks }) => sum + breaks.length, 0);
@@ -128,7 +144,7 @@ export function proveBreaks(root, only, log = console.log) {
       // 動かしている間に書き足されていても消さないように、読み直して、この項目だけを変える。
       const same = (other) => ["file", "from", "to", "test"].every((key) => other[key] === entry[key]);
       const latest = readBreaks(root, dir).map((other) =>
-        same(other) ? { ...other, confirmed: reason ? undefined : stamp(entry) } : other,
+        same(other) ? { ...other, confirmed: reason ? undefined : stamps(entry)[0] } : other,
       );
       writeFileSync(join(root, dir, "breaks.json"), `${JSON.stringify(latest, null, 2)}\n`);
     }

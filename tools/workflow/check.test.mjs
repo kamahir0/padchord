@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { breakStamp, checkCommit, checkTree, fingerprint, testBody, toReport } from "./check.mjs";
+import { fileURLToPath } from "node:url";
+import { breakStamp, checkCommit, checkCommits, checkTree, fingerprint, listedTests, testBody, toReport } from "./check.mjs";
 
 const CONFIG = {
   requirements: "REQUIREMENTS.md",
@@ -205,6 +206,152 @@ test("テストを足すだけなら変更記録は要らない", () => {
   assert.deepEqual(checkCommit(root, "追加"), []);
 });
 
+test("すでに作ったコミットも、コミットのときに見る決まりで見る", () => {
+  commitBase();
+  const text = (...args) => String(git(...args)).trim();
+  /** フックを通さずにコミットして、その名前を返す。 */
+  const commit = (message) => {
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null", "commit", "-qm", message);
+    return text("rev-parse", "HEAD");
+  };
+  const base = text("rev-parse", "HEAD");
+  write("REQUIREMENTS.md", "- **C1** 変えた\n");
+  const unapproved = commit("要件を変える");
+  write("REQUIREMENTS.md", "- **C1** もう一度変えた\n");
+  const approved = commit("了承を得て変える\n\nRequirements-Approved: 「C1 を変えて」");
+  write("tests/a.rs", "fn fires_twice() {}\n");
+  commit("テストを変える");
+
+  const problems = checkCommits(root, `${base}..HEAD`);
+  assert.equal(problems.length, 2, problems.join("\n"));
+  assert.match(problems[0], /^[0-9a-f]{7} 要件を変える: REQUIREMENTS\.md を変えるには/);
+  assert.match(problems[1], /^[0-9a-f]{7} テストを変える: 既存テストを変えるには/);
+  assert.deepEqual(checkCommits(root, base), [], "最初のコミットは、コミットのときにも見ない");
+
+  // 枝の合流は見ない。合流した先との違いには、枝のコミットで見終わった変更が入っている。
+  git("checkout", "-q", "-b", "side");
+  write("tests/a.rs", "fn fires_thrice() {}\n");
+  commit("枝でテストを変える\n\nChange: add-pad");
+  git("checkout", "-q", "-");
+  git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null", "merge", "-q", "--no-ff", "-m", "合流", "side");
+  assert.deepEqual(checkCommits(root, "HEAD~1..HEAD"), []);
+  // 確かめるための一時フォルダを残さず、今の作業フォルダも変えない。
+  assert.equal(text("status", "--porcelain"), "");
+  assert.equal(text("worktree", "list").split("\n").length, 1);
+
+  // フックや git rebase -x の中では、git がこの2つを渡す。あっても、呼び出し元のリポジトリには触らない。
+  write("src/staged.rs", "fn staged() {}\n");
+  git("add", "-A");
+  const head = text("rev-parse", "HEAD");
+  Object.assign(process.env, { GIT_DIR: join(root, ".git"), GIT_INDEX_FILE: join(root, ".git/index") });
+  try {
+    assert.equal(checkCommits(root, `${base}..${unapproved}`).length, 1);
+  } finally {
+    delete process.env.GIT_DIR;
+    delete process.env.GIT_INDEX_FILE;
+  }
+  assert.deepEqual([text("rev-parse", "HEAD"), text("status", "--porcelain")], [head, "A  src/staged.rs"]);
+  git("rm", "-qf", "--cached", "src/staged.rs");
+  rmSync(join(root, "src/staged.rs"));
+
+  const run = (...args) => spawnSync("node", [fileURLToPath(new URL("./check.mjs", import.meta.url)), ...args], { cwd: root, env, encoding: "utf8" });
+  const failed = run("--commits", `${base}..${unapproved}`);
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /^✗ [0-9a-f]{7} 要件を変える: /);
+  assert.equal(run("--commits", `${unapproved}..${approved}`).status, 0);
+  assert.match(run("--commits").stderr, /^✗ 使い方: /);
+  assert.match(run("--commits", "gone..HEAD").stderr, /^✗ .*gone/s);
+});
+
+test("進め方を入れる前のコミットは見ない", () => {
+  rmSync(join(root, "workflow.config.json"));
+  commitBase();
+  write("REQUIREMENTS.md", "- **C1** 変えた\n");
+  git("add", "-A");
+  const commit = (message) => {
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null", "commit", "-qm", message);
+  };
+  commit("入れる前");
+  assert.deepEqual(checkCommits(root, "HEAD~1..HEAD"), []);
+  // 入っていた設定を外すコミットは、コミットのときと同じように止める。
+  write("workflow.config.json", JSON.stringify(CONFIG));
+  commit("入れる");
+  rmSync(join(root, "workflow.config.json"));
+  write("REQUIREMENTS.md", "- **C1** さらに変えた\n");
+  commit("設定を外す");
+  const problems = checkCommits(root, "HEAD~1..HEAD");
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assert.match(problems[0], /設定を外す: workflow\.config\.json に .* がない/);
+});
+
+const IN_SOURCE = { ...CONFIG, inSourceTestPatterns: ["^mod tests\\s*\\{"] };
+const withTests = (...tests) =>
+  `fn send() {\n    wait();\n}\n\n#[cfg(test)]\nmod tests {\n${tests.map((name) => `    #[test]\n    fn ${name}() {}\n`).join("")}}\n`;
+
+test("ソースの中に書いたテストを名指しできる", () => {
+  write("workflow.config.json", JSON.stringify(IN_SOURCE));
+  write("src/send.rs", `// 経緯: add-pad / テスト: holds\n${withTests("holds")}`);
+  write("openspec/specs/pad/spec.md", spec("- **検証**: 自動 holds"));
+  assert.deepEqual(checkTree(root), CLEAN);
+  // テストより前に書いた関数は、テストではない。
+  write("openspec/specs/pad/spec.md", spec("- **検証**: 自動 send"));
+  onlyProblem(/テスト send がない/);
+  // 設定しなければ、ソースの中は探さない。
+  write("workflow.config.json", JSON.stringify(CONFIG));
+  write("openspec/specs/pad/spec.md", spec("- **検証**: 自動 holds"));
+  assert.equal(checkTree(root).problems.length, 2);
+});
+
+test("ソースの中のテストを消す・変えるときだけ、変更記録が要る", () => {
+  write("workflow.config.json", JSON.stringify(IN_SOURCE));
+  write("src/send.rs", withTests("holds"));
+  commitBase();
+  const staged = (text) => {
+    write("src/send.rs", text);
+    git("add", "-A");
+    return checkCommit(root, "変更");
+  };
+  assert.deepEqual(staged(withTests("holds").replace("    wait();\n", "")), [], "ソースの行を消しただけ");
+  // git は、消した関数の後ろの空行も消したとみなす。その空行は、テストとの間の空行でもある。
+  const above = withTests("holds").replace("\n#[cfg(test)]", "\nfn extra() {}\n\n#[cfg(test)]");
+  write("src/send.rs", above);
+  git("add", "-A");
+  git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "関数を足す");
+  assert.deepEqual(staged(withTests("holds")), [], "テストのすぐ上の関数を消しただけ");
+  assert.deepEqual(staged(withTests("holds", "more")), [], "テストを足しただけ");
+  assert.match(staged(withTests("renamed"))[0], /既存テストを変えるには「Change: <変更記録の名前>」が要る: src\/send\.rs/);
+  // 使う人の git の設定で、差分の読み方が変わらない。
+  for (const [key, value] of [["color.ui", "always"], ["diff.external", "echo"]]) {
+    git("config", key, value);
+    assert.match(staged(withTests("renamed"))[0], /Change:/, key);
+    git("config", "--unset", key);
+  }
+  git("config", "diff.interHunkContext", "10");
+  assert.deepEqual(staged(withTests("holds", "more").replace("wait()", "wait_longer()")), [], "ソースの変更と、テストの追加");
+  git("config", "--unset", "diff.interHunkContext");
+  assert.match(staged(withTests("holds").replace("#[cfg(test)]\n", ""))[0], /Change:/, "テストの囲みの印を外した");
+  assert.match(staged("fn send() {}\n")[0], /Change:/, "テストごと消した");
+  rmSync(join(root, "src/send.rs"));
+  git("add", "-A");
+  assert.match(checkCommit(root, "削除")[0], /Change:/);
+  assert.deepEqual(checkCommit(root, "削除\n\nChange: add-pad"), []);
+});
+
+test("前提を確かめる前でも、ソースの中のテストだけなら書ける", () => {
+  write("workflow.config.json", JSON.stringify(IN_SOURCE));
+  write("src/send.rs", "fn send() {\n    wait();\n}\n");
+  write("openspec/changes/x/proposal.md", unconfirmed);
+  commitBase();
+  write("src/send.rs", withTests("holds"));
+  git("add", "-A");
+  assert.deepEqual(checkCommit(root, "テスト"), []);
+  write("src/send.rs", withTests("holds").replace("wait()", "wait_longer()"));
+  git("add", "-A");
+  assert.match(checkCommit(root, "実装")[0], /確かめる前に作り始めている/);
+});
+
 test("2つ目以降のテストの名前も確かめる", () => {
   write("src/a.rs", "// 経緯: add-pad / テスト: fires_once, missing\n");
   onlyProblem(/テスト missing がない/);
@@ -304,6 +451,27 @@ test("しまった変更記録のテストを変えたら、作業中の変更�
   assert.deepEqual(checkTree(root).problems, []);
 });
 
+test("壊して確かめた印は、ほかのファイルの中身では変わらない", () => {
+  const entry = { file: "src/a.rs", from: "a", to: "b", test: "fires_once" };
+  const old = "openspec/changes/archive/2026-01-02-add-pad";
+  const confirm = (body) => write(`${old}/breaks.json`, JSON.stringify([{ ...entry, confirmed: breakStamp(entry, body) }]));
+  write(`${old}/proposal.md`, PROPOSAL);
+  write("workflow.config.json", JSON.stringify(IN_SOURCE));
+  write("src/send.rs", withTests("holds"));
+  write("tests/b.rs", "use x;\nfn other() {}\n");
+  confirm("fn fires_once() {}");
+  assert.deepEqual(checkTree(root), CLEAN);
+  // 並びで次に来るテストのファイルを変えても、ソースの中のテストを変えても、印は合ったまま。
+  write("tests/b.rs", "use y;\nfn other() {}\n");
+  write("src/send.rs", withTests("holds", "more"));
+  assert.deepEqual(checkTree(root), CLEAN);
+  // 前の版の印は、次のファイルの先頭までを含めていた。当時のままなら認める。
+  confirm("fn fires_once() {}\n\nuse y;");
+  assert.deepEqual(checkTree(root), CLEAN);
+  write("tests/a.rs", "fn fires_once() { return; }\n");
+  onlyProblem(/fires_once が落ちるのをまだ見ていない/);
+});
+
 test("同じテストを名指しする箇所が2つあれば、壊し方も2つ要る", () => {
   const stamped = (from) => {
     const entry = { file: "src/a.rs", from, to: "", test: "fires_once" };
@@ -330,6 +498,17 @@ test("日本語や空白の入った名前と、読点での区切りも読め�
   assert.deepEqual(checkTree(root), CLEAN);
   write("src/a.rs", "// 経緯: add-pad / テスト: stops-here、missing / 手動: M1\n");
   onlyProblem(/テスト missing がない/);
+});
+
+test("名前に半角のカンマがあるテストも名指しできる", () => {
+  write("workflow.config.json", JSON.stringify({ ...CONFIG, testNamePatterns: ['test\\("{name}"'] }));
+  write("tests/a.rs", 'test("a, b: 順に読む", 1)\ntest("a", 1)\ntest("stops-here", 1)\n');
+  write("openspec/specs/pad/spec.md", spec("- **検証**: 自動 a, b: 順に読む"));
+  write("src/a.rs", "// 経緯: add-pad / テスト: a, b: 順に読む, stops-here\n// 経緯: add-pad / テスト: stops-here,a\n");
+  assert.deepEqual(checkTree(root), CLEAN);
+  assert.deepEqual(listedTests("a, b: 順に読む, stops-here、a", (name) => ["a, b: 順に読む", "stops-here", "a"].includes(name)), ["a, b: 順に読む", "stops-here", "a"]);
+  write("src/a.rs", "// 経緯: add-pad / テスト: a, b: 順に, stops-here\n");
+  onlyProblem(/テスト b: 順に がない/);
 });
 
 test("ひな形の見本のままの手動項目は、数えない", () => {

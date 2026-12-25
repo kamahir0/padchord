@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -75,6 +75,77 @@ test("組み立てられない壊し方は認めない", () => {
 test("壊す場所が1つに決まらなければ試さない", () => {
   assert.equal(prove({ from: "gone" }), 1);
   assert.match(logs[0], /0 か所ある/);
+});
+
+test("名前に記号があるテストも、壊して確かめられる", () => {
+  const name = "3.0 で止まる (上限) [a+b] {x} a|b ^ *?";
+  write("tests/a.mjs", read("tests/a.mjs").replace("stops_at_three", name));
+  assert.equal(prove({ test: name }), 0, logs?.join("\n"));
+  // 名前は、その文字そのものにだけ合う。「.」がどの文字にも合うと、別のテストが落ちたのを見てしまう。
+  write("tests/a.mjs", `import assert from "node:assert"; import { test } from "node:test"; import { limit } from "../src/a.mjs";
+test("a.b", () => assert.ok(limit));
+test("axb", () => assert.equal(limit, 3));
+`);
+  assert.equal(prove({ test: "a.b" }), 1);
+  assert.match(logs[0], /壊してもテストが通った/);
+});
+
+test("動かし方の中で別の意味になる記号のある名前は、動かさずに断る", () => {
+  for (const name of ["it's", 'say "x"', "a`b", "cost $1", "a\\b"]) {
+    write("tests/a.mjs", read("tests/a.mjs").replace(/test\("[^"]*"/, () => `test(${JSON.stringify(name)}`));
+    assert.equal(prove({ test: name }), 1, name);
+    assert.match(logs[0], /別の意味になるので、名前から外す/, name);
+  }
+});
+
+test("写しの中でできたビルド結果は、入れ子の場所にあっても次の回に残す", () => {
+  const config = JSON.parse(read("workflow.config.json"));
+  write("workflow.config.json", JSON.stringify({ ...config, ignore: [...config.ignore, "target"] }));
+  write("native/src/lib.txt", "ソース\n");
+  write("native/old/gone.txt", "次の回までに消すソース\n");
+  assert.equal(prove({}), 0, logs?.join("\n"));
+  const copy = (path) => join(copyPath(root), path);
+  mkdirSync(copy("native/target/debug"), { recursive: true });
+  writeFileSync(copy("native/target/debug/built"), "ビルド結果\n");
+  mkdirSync(copy("native/old/target"), { recursive: true });
+  rmSync(join(root, "native/old"), { recursive: true });
+  write("native/src/lib.txt", "直したソース\n");
+
+  assert.equal(prove({}), 0, logs?.join("\n"));
+  assert.equal(readFileSync(copy("native/target/debug/built"), "utf8"), "ビルド結果\n");
+  assert.equal(readFileSync(copy("native/src/lib.txt"), "utf8"), "直したソース\n");
+  assert.equal(existsSync(copy("native/old")), false, "元で消したフォルダは、中のビルド結果ごと写しからも消える");
+
+  // フォルダが、同じ名前のファイルやリンクに変わっても、写せる。
+  rmSync(join(root, "native/src"), { recursive: true });
+  write("native/src", "ファイルになった\n");
+  mkdirSync(copy("native/src/target"));
+  assert.equal(prove({}), 0, logs?.join("\n"));
+  assert.equal(readFileSync(copy("native/src"), "utf8"), "ファイルになった\n");
+  rmSync(join(root, "native/src"));
+  write("docs/kept.md", "リンクの先\n");
+  symlinkSync("../docs", join(root, "native/src"));
+  assert.equal(prove({}), 0, logs?.join("\n"));
+  // 写しの中のリンクを消すときに、リンクの先までは消さない。
+  assert.equal(prove({}), 0, logs?.join("\n"));
+  assert.equal(readFileSync(copy("docs/kept.md"), "utf8"), "リンクの先\n");
+  assert.equal(read("docs/kept.md"), "リンクの先\n");
+});
+
+test("ソースの中に書いたテストも、壊して確かめられる", () => {
+  const config = JSON.parse(read("workflow.config.json"));
+  config.inSourceTestPatterns = ["^// ここからテスト"];
+  config.breakTests = [{ tests: "^src/", run: "node --test --test-reporter=spec --test-name-pattern='^{test}$' src/a.mjs", failed: "^✖ {test} " }];
+  write("workflow.config.json", JSON.stringify(config));
+  rmSync(join(root, "tests"), { recursive: true });
+  write(
+    "src/a.mjs",
+    `${SOURCE}// ここからテスト
+import assert from "node:assert"; import { test } from "node:test";
+test("stops_at_three", () => assert.equal(limit, 3));
+`,
+  );
+  assert.equal(prove({}), 0, logs?.join("\n"));
 });
 
 test("リンク越しのファイルを壊しても、元は変わらない", () => {

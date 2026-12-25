@@ -1,9 +1,11 @@
 // docs/workflow.md の「機械が守ること」を検査する。
 //   node tools/workflow/check.mjs                    作業ツリー全体
 //   node tools/workflow/check.mjs --commit-msg FILE  これから作るコミット
+//   node tools/workflow/check.mjs --commits 範囲      すでに作ったコミット（例: origin/main..HEAD）
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { delimiter, extname, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -21,6 +23,7 @@ const DEFAULTS = {
   docsPaths: ["\\.md$", "^openspec/", "^LICENSE$"],
   spikePaths: ["^spike/"],
   ignore: ["node_modules", "dist", ".git"],
+  inSourceTestPatterns: [],
   breakLinks: [],
   breakTests: [],
   verify: [],
@@ -51,7 +54,9 @@ function read(root, path) {
 }
 
 export function walk(root, ignore, { links = false } = {}, dir = root) {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+  // 並びを OS やファイルシステムに任せない。任せると、同じ中身でも、動かす場所で結果が変わる。
+  const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return entries.flatMap((entry) => {
     if (ignore.includes(entry.name)) return [];
     const full = join(dir, entry.name);
     if (entry.isDirectory()) return walk(root, ignore, { links }, full);
@@ -133,9 +138,41 @@ const isTestPath = (config, path) => matches(config.testPaths, path);
 /** 進め方の道具そのもの。プロジェクトのコードとしては扱わない。 */
 const isWorkflowTool = (path) => path.startsWith("tools/workflow/");
 
-/** テストの置き場所にある全ファイルの中身。 */
+/** テストをソースの中に書くことがあるファイル。 */
+const mayHoldTests = (config, path) =>
+  config.inSourceTestPatterns.length > 0 &&
+  config.sourceExtensions.includes(extname(path)) &&
+  !isTestPath(config, path) &&
+  !isWorkflowTool(path);
+
+/** テストや、テストを入れる囲みの、すぐ上に付ける印（#[test]、[Test]、@Test、コメント）。 */
+const isMark = (line) => /^\s*(#\[|\[|@|\/\/|\/?\*)/.test(line);
+
+/**
+ * ソースの中で、テストが始まる行の番号（1 から数える）。そこからファイルの終わりまでがテスト。なければ Infinity。
+ * from は、すぐ上の印（#[cfg(test)] など）と空行を含めた始まり。first は、そのうち空行でない最初の行。
+ * 空行を分けて数えるのは、テストのすぐ上のソースを消すと、間の空行も一緒に消えたことになるため。
+ */
+function inSourceTests(config, source) {
+  const lines = source.split("\n");
+  const found = lines.findIndex((line) => matches(config.inSourceTestPatterns, line));
+  if (found < 0) return { from: Infinity, first: Infinity };
+  let from = found;
+  while (from > 0 && (isMark(lines[from - 1]) || !lines[from - 1].trim())) from -= 1;
+  let first = from;
+  while (first < found && !lines[first].trim()) first += 1;
+  return { from: from + 1, first: first + 1 };
+}
+
+/** テストの置き場所にある全ファイルの中身と、ソースの中に書いたテストの部分。 */
 export const readTests = (root, config, files) =>
-  files.filter((path) => isTestPath(config, path)).map((path) => [path, read(root, path)]);
+  files.flatMap((path) => {
+    if (isTestPath(config, path)) return [[path, read(root, path)]];
+    if (!mayHoldTests(config, path)) return [];
+    const source = read(root, path);
+    const { from } = inSourceTests(config, source);
+    return from === Infinity ? [] : [[path, source.split("\n").slice(from - 1).join("\n")]];
+  });
 export const joinTests = (tests) => tests.map(([, source]) => source).join("\n");
 
 /**
@@ -149,7 +186,6 @@ export function testBody(config, testSource, name) {
   if (!found) return undefined;
   const lines = testSource.split("\n");
   const depth = (line) => line.match(/^\s*/)[0].length;
-  const isMark = (line) => /^\s*(#\[|\[|@|\/\/|\/?\*)/.test(line);
   let start = testSource.slice(0, found.index).split("\n").length - 1;
   const own = depth(lines[start]);
   const next = lines.findIndex((line, index) => index > start && depth(line) <= own && find(line, ".+?"));
@@ -160,9 +196,37 @@ export function testBody(config, testSource, name) {
   return lines.slice(start, end).join("\n");
 }
 
+/**
+ * 「テスト:」に並べた名前。区切りの「,」と「、」は名前の中にも使われるので、
+ * 実在するテストの名前になる一番長いつながりを、前から順に1つの名前とみなす。
+ */
+export function listedTests(text, exists) {
+  // 偶数番目が名前のかけら、奇数番目が区切り。
+  const parts = text.split(/(\s*[,、]\s*)/);
+  const names = [];
+  for (let from = 0; from < parts.length; ) {
+    let to = parts.length - 1;
+    while (to > from && !exists(parts.slice(from, to + 1).join(""))) to -= 2;
+    names.push(parts.slice(from, to + 1).join(""));
+    from = to + 2;
+  }
+  return names.filter(Boolean);
+}
+
 /** 壊し方かテストの中身が、後から変わったら合わなくなる印。 */
 export const breakStamp = ({ file, from, to, test }, body) =>
   createHash("sha256").update(JSON.stringify([file, from, to, test, body])).digest("hex").slice(0, 12);
+
+/**
+ * 壊して落ちるのを確かめた印として認めるもの。1つ目が今の印で、テストの中身を、そのテストがあるファイルの中だけで切り出す。
+ * 2つ目は前の版の印。テストの置き場所の全ファイルをつないでから切り出していたので、ファイルの最後のテストには、
+ * 次のファイルの先頭までが入っていた。しまった変更記録は書き換えないので、当時のままなら今も認める。
+ */
+export function breakStamper(config, tests) {
+  const former = joinTests(tests.filter(([path]) => isTestPath(config, path)));
+  const inOwnFile = (name) => tests.map(([, source]) => testBody(config, source, name)).find((body) => body !== undefined);
+  return (entry) => [breakStamp(entry, inOwnFile(entry.test)), breakStamp(entry, testBody(config, former, entry.test))];
+}
 
 export const readBreaks = (root, dir) => readJson(root, `${dir}/breaks.json`, "[]");
 
@@ -194,8 +258,10 @@ export function checkTree(root) {
   const manualIds = new Set(
     [...withoutComments(read(root, config.manualChecks)).matchAll(/^## (M\d+)\b/gm)].map((m) => m[1]),
   );
-  const testSource = joinTests(readTests(root, config, files));
+  const tests = readTests(root, config, files);
+  const testSource = joinTests(tests);
   const testExists = (name) => testBody(config, testSource, name) !== undefined;
+  const stamps = breakStamper(config, tests);
 
   const unknown = files.filter(
     (path) =>
@@ -271,7 +337,7 @@ export function checkTree(root) {
   const site = (file, test) => `${file}\0${test}`;
   const breaks = dirs.flatMap((dir) => readBreaks(root, dir).map((entry) => ({ dir, entry })));
   const proven = breaks
-    .filter(({ entry }) => entry.confirmed === breakStamp(entry, testBody(config, testSource, entry.test)))
+    .filter(({ entry }) => stamps(entry).includes(entry.confirmed))
     .map(({ entry }) => site(entry.file, entry.test));
   const planned = new Set(breaks.filter(({ dir }) => isWorking(dir)).map(({ entry }) => site(entry.file, entry.test)));
 
@@ -284,11 +350,7 @@ export function checkTree(root) {
       const [, change, rest] = found;
       const record = records.get(change);
       if (!record) problems.push(`${at}: 変更記録 ${change} がない`);
-      const tests = (rest.match(/テスト:\s*(.+?)\s*(?:\/ 手動:.*)?$/)?.[1] ?? "")
-        .split(/\s*,\s*/)
-        .filter(Boolean)
-        // 「、」は名前の中にも使われる。そのままの名前のテストがなければ、区切りとみなす。
-        .flatMap((test) => (testExists(test) ? [test] : test.split(/\s*、\s*/)));
+      const tests = listedTests(rest.match(/テスト:\s*(.+?)\s*(?:\/ 手動:.*)?$/)?.[1] ?? "", testExists);
       const manual = rest.match(/手動:\s*(M\d+)/)?.[1];
       if (tests.length === 0 && !manual) problems.push(`${at}: 「テスト:」か「手動:」がない`);
       for (const test of tests) {
@@ -310,9 +372,9 @@ export function checkTree(root) {
   return { problems, pending };
 }
 
-export function checkCommit(root, message) {
+export function checkCommit(root, message, env = process.env) {
   const config = loadConfig(root);
-  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const git = (...args) => execFileSync("git", args, { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   const exists = (ref) => {
     try {
       git("rev-parse", "--verify", "-q", ref);
@@ -337,10 +399,46 @@ export function checkCommit(root, message) {
     problems.push(`${config.requirements} を変えるには「Requirements-Approved: <人間の発言>」が要る`);
   }
 
-  const touchedTests = staged("--numstat", "--diff-filter=a")
-    .map((line) => line.split("\t"))
-    .filter(([, deleted, path]) => deleted !== "0" && isTestPath(config, path) && !isWorkflowTool(path))
-    .map(([, , path]) => path);
+  /**
+   * テストをソースの中に書くファイルで、このコミットが変えるところ。
+   * test は前からあるテストの行を消す・変えること、source はテストより前の行を変えること。
+   */
+  const parts = new Map();
+  const touches = (path) => {
+    if (!mayHoldTests(config, path)) return { test: false, source: true };
+    if (parts.has(path)) return parts.get(path);
+    const show = (ref) => {
+      try {
+        return git("show", `${ref}:${path}`);
+      } catch {
+        return "";
+      }
+    };
+    const before = inSourceTests(config, show("HEAD"));
+    const after = inSourceTests(config, show(""));
+    // 使う人の git の設定（色、外部の差分の道具、変更をまとめる行数）で、読む形が変わらないようにする。
+    const plain = ["--no-ext-diff", "--no-color", "--no-textconv", "--inter-hunk-context=0", "-U0"];
+    const hunks = [...git("diff", "--cached", "--no-renames", ...plain, "--", path).matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map(
+      ([, oldFrom, oldCount = "1", newFrom, newCount = "1"]) => [Number(oldFrom), Number(oldCount), Number(newFrom), Number(newCount)],
+    );
+    const found = {
+      test: hunks.some(([oldFrom, oldCount]) => oldCount > 0 && oldFrom + oldCount - 1 >= before.first),
+      // 行の違いが出ない変更（実行できるかどうかなど）は、ソースの変更とみなす。
+      source:
+        hunks.length === 0 ||
+        hunks.some(([oldFrom, oldCount, newFrom, newCount]) => (oldCount > 0 && oldFrom < before.from) || (newCount > 0 && newFrom < after.from)),
+    };
+    parts.set(path, found);
+    return found;
+  };
+
+  const touchedTests = [
+    ...staged("--numstat", "--diff-filter=a")
+      .map((line) => line.split("\t"))
+      .filter(([, deleted, path]) => deleted !== "0" && isTestPath(config, path) && !isWorkflowTool(path))
+      .map(([, , path]) => path),
+    ...staged("--name-only", "--diff-filter=a").filter((path) => mayHoldTests(config, path) && touches(path).test),
+  ];
   if (touchedTests.length > 0) {
     if (!change) problems.push(`既存テストを変えるには「Change: <変更記録の名前>」が要る: ${touchedTests.join(", ")}`);
     else if (!records.has(change)) problems.push(`変更記録 ${change} がない`);
@@ -348,7 +446,10 @@ export function checkCommit(root, message) {
 
   const builds = changed.some(
     (path) =>
-      config.sourceExtensions.includes(extname(path)) && !isTestPath(config, path) && !matches(config.spikePaths, path),
+      config.sourceExtensions.includes(extname(path)) &&
+      !isTestPath(config, path) &&
+      !matches(config.spikePaths, path) &&
+      touches(path).source,
   );
   if (builds && !trailer("Unrelated")) {
     // 変更の名前があればその変更記録だけを見る。なければ、作業中のどれの続きか分からないので全部を見る。
@@ -363,12 +464,12 @@ export function checkCommit(root, message) {
     }
   }
 
-  for (const path of newlyArchived(root)) {
+  for (const path of newlyArchived(root, env)) {
     const dir = path.slice(0, path.lastIndexOf("/"));
     if (section(read(root, path), ASSUMPTIONS) === undefined) problems.push(`${path}: 「${ASSUMPTIONS}」がない`);
-    const testSource = joinTests(readTests(root, config, walk(root, config.ignore)));
+    const stamps = breakStamper(config, readTests(root, config, walk(root, config.ignore)));
     for (const entry of readBreaks(root, dir)) {
-      if (entry.confirmed === breakStamp(entry, testBody(config, testSource, entry.test))) continue;
+      if (stamps(entry).includes(entry.confirmed)) continue;
       problems.push(`${dir}/breaks.json: ${entry.test} が落ちるのをまだ見ていない`);
     }
     for (const item of unchecked(read(root, `${dir}/tasks.md`))) problems.push(`${dir}/tasks.md: 終わっていない: ${item}`);
@@ -376,10 +477,63 @@ export function checkCommit(root, message) {
   return problems;
 }
 
+/**
+ * すでに作ったコミットを、コミットのときに見る決まりで見る。フックを通らなかったコミットを、CI などで後から見るため。
+ * 1つずつ、コミットする直前の状態（HEAD は親、中身はそのコミット）を一時フォルダに作って確かめる。
+ */
+export function checkCommits(root, range) {
+  if (!range) throw new Error("使い方: npm run check -- --commits <範囲>（例: origin/main..HEAD）");
+  // フックや git rebase -x の中では、GIT_DIR や GIT_INDEX_FILE がある。残すと、一時フォルダへの操作が、呼び出し元のリポジトリに効く。
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+  const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  // 親が2つ以上あるのは枝の合流、親がないのは最初のコミット。コミットのときの検査は、どちらも見ない。
+  const commits = git(root, "rev-list", "--reverse", "--parents", range)
+    .split("\n")
+    .map((line) => line.split(" "))
+    .filter((ids) => ids.length === 2)
+    .map(([id]) => id);
+  if (commits.length === 0) return [];
+
+  const temp = mkdtempSync(join(tmpdir(), "workflow-commits-"));
+  const tree = join(temp, "tree");
+  // 一時フォルダでは、フックを動かさない。
+  const quiet = ["-c", `core.hooksPath=${join(temp, "no-hooks")}`];
+  const has = (ref) => {
+    try {
+      git(tree, "cat-file", "-e", ref);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const problems = [];
+  try {
+    // 履歴を共有するだけの別のリポジトリにする。元のリポジトリには何も書かない。
+    git(root, "clone", "--quiet", "--shared", "--no-checkout", git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"), tree);
+    for (const commit of commits) {
+      git(tree, ...quiet, "checkout", "--quiet", "--force", "--detach", `${commit}^`);
+      git(tree, "read-tree", "-m", "-u", "HEAD", commit);
+      // 進め方を入れる前のコミットは見ない。入っていた設定を外すコミットは見る。
+      if (!existsSync(join(tree, CONFIG)) && !has(`HEAD:${CONFIG}`)) continue;
+      const message = git(root, "log", "-1", "--format=%B", commit);
+      const at = `${commit.slice(0, 7)} ${message.split("\n")[0]}`;
+      try {
+        for (const problem of checkCommit(tree, message, env)) problems.push(`${at}: ${problem}`);
+      } catch (error) {
+        problems.push(`${at}: ${error.message}`);
+      }
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+  return problems;
+}
+
 /** このコミットでしまう変更記録。 */
-function newlyArchived(root) {
+function newlyArchived(root, env = process.env) {
   return execFileSync("git", ["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=A", "-z"], {
     cwd: root,
+    env,
     encoding: "utf8",
   })
     .split("\0")
@@ -388,7 +542,8 @@ function newlyArchived(root) {
 
 /** コマンドとして動かす。例外は、読む人が直せるように1行で出す。 */
 export function main(url, body) {
-  if (!process.argv[1] || url !== pathToFileURL(process.argv[1]).href) return;
+  // リンク越しの場所から呼ばれても、自分のことだと分かるようにする。分からないと、何もせずに成功で終わってしまう。
+  if (!process.argv[1] || !existsSync(process.argv[1]) || url !== pathToFileURL(realpathSync(process.argv[1])).href) return;
   try {
     body(process.argv.slice(2));
   } catch (error) {
@@ -397,16 +552,19 @@ export function main(url, body) {
   }
 }
 
-main(import.meta.url, ([flag, file]) => {
+main(import.meta.url, ([flag, value]) => {
   const root = process.cwd();
   const { problems, pending } =
     flag === "--commit-msg"
-      ? { problems: checkCommit(root, readFileSync(file, "utf8")), pending: [] }
-      : checkTree(root);
+      ? { problems: checkCommit(root, readFileSync(value, "utf8")), pending: [] }
+      : flag === "--commits"
+        ? { problems: checkCommits(root, value), pending: [] }
+        : checkTree(root);
   for (const item of pending) console.log(`… 残り: ${item}`);
   for (const problem of problems) console.error(`✗ ${problem}`);
   if (problems.length > 0) process.exitCode = 1;
   else if (!flag) console.log("✓ 変更記録・仕様・テストの対応");
+  else if (flag === "--commits") console.log(`✓ コミットごとの決まり（${value}）`);
   else {
     for (const line of newlyArchived(root).flatMap((path) => toReport(read(root, path)))) console.log(`→ 報告に直接書く: ${line}`);
   }
