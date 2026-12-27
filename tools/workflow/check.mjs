@@ -1,4 +1,4 @@
-// docs/workflow.md の「機械が守ること」を検査する。
+// docs/workflow.md の決まりのうち、機械で見分けられるものを検査する。
 //   node tools/workflow/check.mjs                    作業ツリー全体
 //   node tools/workflow/check.mjs --commit-msg FILE  これから作るコミット
 //   node tools/workflow/check.mjs --commits 範囲      すでに作ったコミット（例: origin/main..HEAD）
